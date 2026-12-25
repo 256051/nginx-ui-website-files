@@ -14,12 +14,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
 	sdk "github.com/nginxui/plugin-sdk-go"
-	"golang.org/x/sys/windows"
 )
 
 type website struct{ base, release string }
@@ -104,11 +102,6 @@ func clean(p string, empty bool) string {
 	return p
 }
 func leaf(s string) string { check(!strings.Contains(s, "/"), invalid); return clean(s, false) }
-func trusted(f fs.FileInfo) {
-	d, ok := f.Sys().(*syscall.Win32FileAttributeData)
-	check(ok && d.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0, invalid)
-	check(f.Mode()&os.ModeSymlink == 0 && (f.IsDir() || f.Mode().IsRegular()), invalid)
-}
 
 // Every user path is relative to a pinned root. Also reject junctions, aliases and hard links.
 func inspect(r *os.Root, p string) fs.FileInfo {
@@ -133,8 +126,8 @@ func safeOpen(r *os.Root, p string) *os.File {
 	check(f.Mode().IsRegular(), invalid)
 	fd, e := r.Open(p)
 	require(e)
-	var info windows.ByHandleFileInformation
-	if windows.GetFileInformationByHandle(windows.Handle(fd.Fd()), &info) != nil || info.NumberOfLinks != 1 {
+
+	if !singleLink(fd) {
 		fd.Close()
 		panic(invalid)
 	}
@@ -248,7 +241,7 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 	p := clean(q.Get("path"), op == "list" || op == "zip" || op == "versions" || op == "backup" || op == "restore" || op == "publish" || op == "backup-download" || op == "backup-remove")
 	name := q.Get("name")
 	match := func() fs.FileInfo { f := inspect(r, p); check(q.Get("tag") == tag(f), conflict); return f }
-	protect := func() { check(!strings.EqualFold(p, "index.html"), "首页只能编辑或通过版本发布替换") }
+	protect := func() { check(pathKey(p) != "index.html", "首页只能编辑或通过版本发布替换") }
 	switch op {
 	case "list":
 		send(w, map[string]any{"items": listing(r, p)})
@@ -266,7 +259,7 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 		b, e := io.ReadAll(io.LimitReader(req.Body, (2<<20)+1))
 		require(e)
 		check(len(b) <= 2<<20 && utf8.Valid(b), tooLarge)
-		check(!strings.EqualFold(p, "index.html") || len(strings.TrimSpace(string(b))) > 0, invalid)
+		check(pathKey(p) != "index.html" || len(strings.TrimSpace(string(b))) > 0, invalid)
 		match()
 		put(r, p, strings.NewReader(string(b)), true, 2<<20)
 	case "mkdir":

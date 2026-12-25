@@ -72,7 +72,7 @@ func unpack(src *os.Root, name string, dst *os.Root) {
 	var total uint64
 	for _, z := range a.File {
 		p := clean(strings.TrimSuffix(z.Name, "/"), false)
-		k := strings.ToLower(p)
+		k := pathKey(p)
 		check(!seen[k] && !z.NonUTF8 && (z.Mode().IsRegular() || z.Mode().IsDir()), invalid)
 		seen[k] = true
 		check(z.UncompressedSize64 <= maxFile, tooLarge)
@@ -115,7 +115,7 @@ func syncTree(src, dst *os.Root) {
 	prior := walk(dst)
 	keep := map[string]bool{}
 	for _, p := range add {
-		k := strings.ToLower(p)
+		k := pathKey(p)
 		keep[k] = true
 		if k != "index.html" {
 			copyEntry(src, dst, p)
@@ -124,7 +124,7 @@ func syncTree(src, dst *os.Root) {
 	copyEntry(src, dst, "index.html")
 	slices.Reverse(prior)
 	for _, p := range prior {
-		if !keep[strings.ToLower(p)] {
+		if !keep[pathKey(p)] {
 			require(dst.Remove(p))
 		}
 	}
@@ -159,7 +159,10 @@ func publish(src, live, store *os.Root) (n string) {
 	return n
 }
 func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, r *os.Root, p string) {
-	makeDir(parent, private)
+	if _, err := parent.Lstat(private); os.IsNotExist(err) {
+		require(parent.Mkdir(private, 0700))
+	}
+	check(inspect(parent, private).IsDir(), invalid)
 	store := sub(parent, private)
 	defer store.Close()
 	q := req.URL.Query()

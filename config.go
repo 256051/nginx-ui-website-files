@@ -25,8 +25,8 @@ var uid = regexp.MustCompile("^[1-9][0-9]*$")
 const configError issue = "请检查插件数据目录下的 sites.json 及目录权限"
 
 func overlaps(a, b string) bool {
-	a = strings.ToLower(filepath.Clean(a)) + "\\"
-	b = strings.ToLower(filepath.Clean(b)) + "\\"
+	a = pathKey(filepath.Clean(a)) + string(filepath.Separator)
+	b = pathKey(filepath.Clean(b)) + string(filepath.Separator)
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
@@ -61,10 +61,7 @@ func configuredHandler(data string) (result *handler) {
 		}
 		_, exists := h.sites[d]
 		check(!exists, configError)
-		raw := filepath.ToSlash(item.Root)
-		check(filepath.IsAbs(raw) && len(filepath.VolumeName(raw)) == 2 && len(raw) > 3 && raw[1:3] == ":/", configError)
-		clean(raw[3:], false)
-		root := filepath.Clean(raw)
+		root := siteRoot(filepath.ToSlash(item.Root))
 		base := filepath.Dir(root)
 		check(filepath.Dir(base) != base && !overlaps(data, base), configError)
 		for _, s := range h.sites {

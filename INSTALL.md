@@ -1,0 +1,61 @@
+# 网站文件管理 v1.1.0 · 安装指南
+
+适配 **Nginx UI 3.4.0** 和 **Windows x64、Linux x86_64（含 WSL2 Ubuntu 24.04）**。面板和网站文件应在同一系统内。安装包包含两个平台的程序，由宿主自动选择。仅在 Ubuntu 24.04 WSL2 验证了 Linux 版，建议使用 Linux 原生文件系统。不提供 ARM64 版本。
+
+### 1. 下载并核对
+
+- [签名插件包 website-files-1.1.0-windows-linux-amd64.tar.gz](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.0/website-files-1.1.0-windows-linux-amd64.tar.gz) · 直接上传该文件，保持压缩格式。GitHub 自动生成的 Source code 仅供阅读和自行编译。
+- [发布公钥](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.0/website-files-primary.pub) · 首次安装时用来验证发布者，主密钥 ID 为 `CF61875F610B444C`。
+- [SHA-256 校验清单](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.0/SHA256SUMS.txt) · 下载后用 PowerShell 的 `Get-FileHash .\website-files-1.1.0-windows-linux-amd64.tar.gz -Algorithm SHA256` 或 Ubuntu 的 `sha256sum website-files-1.1.0-windows-linux-amd64.tar.gz` 比对。摘要不一致时请停止安装。
+
+### 2. 信任发布者
+
+这是社区插件，使用 Nginx UI 的包签名机制。原生程序以面板服务账号运行。请先审阅[对应版本源码](https://github.com/256051/nginx-ui-website-files/tree/v1.1.0)，确认信任该发布者再添加公钥。信任范围包括此密钥签发的其他插件。
+
+备份面板实际使用的 `app.ini`。在已有的 `[plugin]` 节合并以下设置，保留已有的其他可信公钥。已添加相同公钥的用户无需重复添加。
+
+```ini
+[plugin]
+Enabled = true
+AllowCommunityPlugins = true
+AllowUploads = true
+DeveloperMode = false
+TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX WebsiteFiles
+```
+
+保存后只需重启 **Nginx UI 管理服务**。进入 **系统 → 插件 → 从文件安装**，选中下载的 `.tar.gz`。核对插件 ID `io.github.256051.website-files`、版本 v1.1.0 和签名，确认后安装。签名无法验证时请检查公钥和实际生效的配置文件，不要打开开发模式跳过检查。
+
+### 3. 配置管理员和静态网站
+
+下载配置示例（[Windows](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.0/sites.example.json) / [Ubuntu](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.0/sites.linux.example.json)），按实际环境修改后另存为 UTF-8 编码的 **sites.json**。放入插件数据目录。默认位置如下，若设置了插件 Dir，则用该目录替换前面的 plugins 路径。
+
+```text
+<app.ini 所在目录>/plugins/.data/io.github.256051.website-files/sites.json
+```
+
+```json
+{
+  "user_id": "42",
+  "username": "web-editor",
+  "sites": [
+    {"domain": "www.example.com", "root": "D:/Sites/www/public"},
+    {"domain": "docs.example.com", "root": "D:/Sites/docs/public"}
+  ]
+}
+```
+
+以上为 Windows 示例。Ubuntu 配置请把 root 换成现有 Linux 绝对路径，例如 `/srv/sites/www/public` 和 `/srv/sites/docs/public`。不要混用不同系统的路径。
+
+请将 ID 和用户名同时换成实际面板管理员的值，ID 用字符串。填写实际小写域名和现有静态站点目录。各站点使用独立父目录，不要嵌套，不使用链接。配置缺失、路径无效时拒绝访问。
+
+- 服务账号需要读取配置、遍历父目录、在指定的公开目录中创建和修改文件。请预先创建与每个公开目录同级的 `.website-files` 目录并授予服务账号修改权限。
+- 确保 Nginx 不会暴露备份目录，避免为整个磁盘授权。网站管理权限等同于修改线上内容，只适合可信管理员。不要将程序、密钥、面板配置或可执行脚本目录设为站点。
+- 配置文件在插件启动时载入。若插件已运行，停用后重新启用。升级前另存 sites.json 和备份，避免卸载造成数据目录丢失。
+
+### 4. 验收
+
+刷新面板，打开 **网站管理 → 文件管理**。先用测试目录确认只显示允许的域名，创建并重新打开一个临时文件，检查编辑、重命名和删除，再从 **备份与发布** 创建并下载 ZIP 核对。
+
+在线修改即时生效。整站发布和恢复会清理目标版本中不存在的文件，操作前会自动备份。请保留独立的异地备份。若提示 403，请核对登录用户及 ID。若提示 503，请核对数据目录、JSON 格式和每个站点的路径与权限。
+
+[版本源码与许可证](https://github.com/256051/nginx-ui-website-files/tree/v1.1.0) · [反馈问题](https://github.com/256051/nginx-ui-website-files/issues)

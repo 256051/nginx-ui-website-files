@@ -1,0 +1,8 @@
+{
+  "user_id": "42",
+  "username": "web-editor",
+  "sites": [
+    {"domain": "www.example.com", "root": "/srv/sites/www/public"},
+    {"domain": "docs.example.com", "root": "/srv/sites/docs/public"}
+  ]
+}

@@ -19,18 +19,29 @@ try {
     $run = Join-Path $PSScriptRoot "build/$([guid]::NewGuid().ToString('N'))"
     $stage = Join-Path $run 'package'
     $verify = Join-Path $run 'verify'
-    $archive = Join-Path $run "website-files-$version-windows-amd64.tar.gz"
-    New-Item -ItemType Directory -Path "$stage/dist/windows-amd64","$stage/webapp/dist",$verify -Force | Out-Null
+    $archive = Join-Path $run "website-files-$version-windows-linux-amd64.tar.gz"
+    New-Item -ItemType Directory -Path "$stage/dist/windows-amd64","$stage/webapp/dist","$stage/dist/linux-amd64",$verify -Force | Out-Null
     go test -count=1 ./...
     Assert-ExitCode
     go vet ./...
     Assert-ExitCode
     go build -trimpath -buildvcs=false -ldflags='-s -w' -o "$stage/dist/windows-amd64/website-files.exe" .
     Assert-ExitCode
+    $previousOS = $env:GOOS
+    $previousCGO = $env:CGO_ENABLED
+    try {
+        $env:GOOS = "linux"
+        $env:CGO_ENABLED = "0"
+        go build -trimpath -buildvcs=false -ldflags="-s -w" -o "$stage/dist/linux-amd64/website-files" .
+        Assert-ExitCode
+    } finally {
+        $env:GOOS = $previousOS
+        $env:CGO_ENABLED = $previousCGO
+    }
     npm.cmd run build
     Assert-ExitCode
     Copy-Item dist/main.js,dist/style.css "$stage/webapp/dist"
-    Copy-Item plugin.json,README.md,LICENSE,sites.example.json $stage
+    Copy-Item plugin.json,README.md,INSTALL.md,LICENSE,sites.example.json,sites.linux.example.json $stage
     & $NginxUI plugin lint $stage
     Assert-ExitCode
     & $NginxUI plugin pack --key "$Keys/signing.key" $stage $archive

@@ -1,26 +1,36 @@
 # Nginx UI 网站文件管理
 
-在 **网站管理 → 文件管理** 里维护 Windows 上的静态网站。可以切换站点、在线编辑文本、预览图片、下载目录、整站备份，以及从 ZIP 发布和恢复。复用 Nginx UI 的登录和菜单，无需另开网站或 TCP 端口。
+在 **网站管理 → 文件管理** 里维护 Windows 或 Linux 上的静态网站。可以切换站点、在线编辑文本、预览图片、下载目录、整站备份，以及从 ZIP 发布和恢复。复用 Nginx UI 的登录和菜单，无需另开网站或 TCP 端口。
 
-A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64**. Build and sign it locally. Only explicitly configured site roots are accessible through the plugin. The UI is in Simplified Chinese.
+A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64 and Linux x86_64**. [Download a signed package](https://github.com/256051/nginx-ui-website-files/releases/latest) or build it locally. Only explicitly configured site roots are accessible through the plugin. The UI is in Simplified Chinese.
 
-> 此仓库提供源码。请从源码构建并使用自己的签名密钥。GitHub 的 “Source code (zip)” 不能直接上传到 Nginx UI。首次使用请先配置一个测试站点。
+## 直接安装 · 无需编译
+
+**[下载 v1.1.0 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.0/website-files-1.1.0-windows-linux-amd64.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
+
+1. 下载 `.tar.gz`，核对 SHA-256。不要上传 GitHub 自动生成的 Source code 压缩包。
+2. 按 [安装说明](INSTALL.md#2-信任发布者) 核对发布者公钥，合并面板配置并重启 Nginx UI 管理服务。
+3. 在 **系统 → 插件 → 从文件安装** 上传原始签名包。Windows 和 Linux 使用同一个文件。
+4. 参考 [Windows 示例](sites.example.json) 或 [Ubuntu 示例](sites.linux.example.json) 设置 `sites.json`，配置目录权限，再启用插件。刷新后从 **网站管理 → 文件管理** 进入。
+
+已安装 v1.0.0 的用户可沿用本项目的发布公钥和原站点配置。升级前先备份配置和网站。若使用自行签名的包，请核对发布者变化，避免误信任其他密钥。
 
 ## Supported platforms
 
 | 项目 | 适配范围 |
 | --- | --- |
 | Nginx UI | 以 [v3.4.0](https://github.com/0xJacky/nginx-ui/releases/tag/v3.4.0) 为基线，插件 API v1。清单最低版本 3.4.0，更高版本需重新验证 |
-| 操作系统 | 原生 Windows x64，仅打包 `windows-amd64`。依赖 Windows 文件属性、硬链接计数和命名管道 |
-| 文件系统 | 本地 NTFS，每个站点使用独立父目录。要求支持硬链接和同卷重命名 |
-| 不支持 | Linux / macOS、Windows ARM64 原生、Linux Docker、UNC 共享、映射网络盘、跨机器文件管理 |
-| 运行环境 | Nginx UI 与网站文件在同一台 Windows 机器。面板需启用插件并允许可信社区插件，宿主提供 Vue 3.5 |
+| Windows | 原生 x64（windows-amd64），命名管道通信，校验 Windows 重解析点和硬链接计数 |
+| Linux | x86_64（linux-amd64），已在 WSL2 Ubuntu 24.04.4 测试。使用 Unix 域套接字，保留大小写区别，检查符号链接和硬链接 |
+| 文件系统 | Windows 本地 NTFS 或 Linux 原生文件系统（测试为 ext4），每个站点使用独立父目录。要求支持硬链接和同卷重命名 |
+| 不支持 | macOS、ARM64、UNC 共享、映射网络盘、跨机器文件管理。Docker 和 WSL 的 Windows 挂载盘未验证 |
+| 运行环境 | Nginx UI 与网站文件在同一操作系统环境内。面板需启用插件并允许可信社区插件，宿主提供 Vue 3.5 |
 | 构建环境 | Windows x64、PowerShell 7、Go 1.27.5、Node.js 24、npm、Nginx UI 3.4.0 CLI |
 | 开发依赖 | [Go SDK](https://github.com/nginxui/plugin-sdk-go) v0.1.2、`@nginxui/plugin-sdk` 0.2.0、Vue 3、Vite 7 |
 
 公开版插件 ID 为 `io.github.256051.website-files`。界面使用 `#/website-files`，请避免同时启用注册相同路由的插件。只管理静态文件，不会修改 Nginx 配置、重载服务或管理证书。不会自动发现站点，也不会自动跟踪 Nginx 的 root 变更。
 
-## 1. 构建并签名
+## 1. 可选操作 · 自行构建并签名
 
 在开发机运行以下 PowerShell 命令。修改 CLI 路径，将密钥目录放在仓库、网站目录和云同步目录之外。请妥善保存两份口令和密钥，主私钥建议离线保存。
 
@@ -52,9 +62,11 @@ try {
 }
 ```
 
-脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/website-files-1.0.0-windows-amd64.tar.gz`。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
+脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/website-files-1.1.0-windows-linux-amd64.tar.gz`。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
 
-## 2. 在 Nginx UI 安装
+## 2. 安装自行签名的包
+
+下载 Releases 安装包的用户请使用 [发布公钥与安装说明](INSTALL.md)。以下步骤仅用于自己的构建。
 
 1. 向面板服务器传输生成的 `.tar.gz` 和 **仅公钥** `primary.pub`，核对文件哈希。不要传输任何 `.key` 或口令。
 2. 备份面板配置。在现有 `app.ini` 的 `[plugin]` 节中保留原配置及可信公钥。确认 `Enabled`、`AllowCommunityPlugins`、`AllowUploads` 为 `true`，保持 `DeveloperMode = false`。增加一行 `TrustedPublicKeys = <primary.pub 中以 RW 开头的完整公钥行> WebsiteFiles`，将占位部分替换成自己的公钥。只信任自己控制的发布密钥。
@@ -63,7 +75,7 @@ try {
 
 ## 3. 配置站点
 
-将 [sites.example.json](sites.example.json) 复制成 `sites.json`，存入 Nginx UI 为该插件分配的私有数据目录。默认路径为
+将 [Windows 示例](sites.example.json) 或 [Linux 示例](sites.linux.example.json) 复制成 `sites.json`，存入 Nginx UI 为该插件分配的私有数据目录。默认路径为
 
 ```text
 <app.ini 所在目录>\plugins\.data\io.github.256051.website-files\sites.json
@@ -81,6 +93,8 @@ try {
   ]
 }
 ```
+
+Ubuntu / WSL2 下 root 填写 Linux 绝对路径，如 `/srv/sites/www/public`。面板进程和站点文件均应位于同一个 Linux 环境内，使用本地文件系统。请事先创建 `/srv/sites/www/.website-files`，仅给运行面板的账号读写权限，建议目录模式 0700。Linux 区分大小写，入口文件应准确命名为 `index.html`。
 
 - 在面板用户管理里核对实际管理员 ID 和用户名，替换示例值。ID 写成字符串。只授权一个用户，两个字段都必须匹配，且菜单要求管理员权限。不要填写密码或令牌。
 - 域名填写小写 ASCII 域名，不带协议、端口或路径。中文域名使用 Punycode。访问官网按钮使用 HTTPS。
@@ -101,9 +115,9 @@ D:\Sites\
 
 ## Permissions
 
-插件仅声明 `http` 能力，按需启动，空闲超时 300 秒。通过宿主的认证代理及 Windows 命名管道通信。后端按站点白名单解析相对路径，使用 Go 的 `os.Root`，校验重解析点及文件硬链接。前端只接收授权域名列表。
+插件仅声明 `http` 能力，按需启动，空闲超时 300 秒。通过宿主的认证代理与 Windows 命名管道或 Linux Unix 域套接字通信。后端按站点白名单解析相对路径，使用 Go 的 `os.Root`，校验重解析点及文件硬链接。前端只接收授权域名列表。
 
-**原生插件进程继承 Nginx UI 服务账号的系统权限。** 应用内的路径检查不能替代 Windows 权限隔离。仅在受信任的管理网络或 SSH 隧道内使用。不要通过此插件管理可执行脚本目录、应用配置、凭据或私钥。
+**原生插件进程继承 Nginx UI 服务账号的系统权限。** 应用内的路径检查不能替代操作系统权限隔离。仅在受信任的管理网络或 SSH 隧道内使用。不要通过此插件管理可执行脚本目录、应用配置、凭据或私钥。
 
 | 位置 | 建议的 Nginx UI 服务账号权限 |
 | --- | --- |
@@ -136,7 +150,7 @@ D:\Sites\
 
 ## 开发与验证
 
-运行 `go test -count=1 ./...`、`go vet ./...` 和 `npm.cmd run build`。测试使用临时目录，覆盖站点白名单、用户校验、文件操作、路径限制、ZIP、发布及失败回滚。安装包可通过 Nginx UI CLI 在独立配置目录验签和试装。这些检查不包含对所有 Windows 版本、浏览器或生产环境的端到端验证。
+运行 `go test -count=1 ./...`、`go vet ./...` 和 `npm run build`。测试使用临时目录，覆盖站点白名单、用户校验、文件操作、路径限制、ZIP、发布及失败回滚。安装包可通过 Nginx UI CLI 在独立配置目录验签和试装。这些检查不包含对所有 Windows 版本、浏览器或生产环境的端到端验证。
 
 ## 许可证
 

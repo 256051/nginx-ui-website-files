@@ -1,12 +1,12 @@
 {
   "id": "io.github.256051.website-files",
   "name": "网站文件管理",
-  "description": "管理 Windows 静态站点文件，按域名配置访问范围，支持 ZIP 备份、发布和还原。",
-  "version": "1.0.0",
+  "description": "管理 Windows 与 Linux 静态站点文件，按域名配置访问范围，支持 ZIP 备份、发布和还原。",
+  "version": "1.1.0",
   "api_version": 1,
   "min_nginx_ui_version": "3.4.0",
   "server": {
-    "executables": { "windows-amd64": "dist/windows-amd64/website-files.exe" },
+    "executables": { "windows-amd64": "dist/windows-amd64/website-files.exe", "linux-amd64": "dist/linux-amd64/website-files" },
     "lifecycle": "on_demand",
     "idle_timeout_seconds": 300
   },
