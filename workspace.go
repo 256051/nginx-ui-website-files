@@ -35,6 +35,7 @@ func (w workspace) commit(tmp, dest string, exclusive bool) {
 	}
 	inspect(w.live, path.Dir(dest))
 	inspect(w.store, tmp)
+	w.prepareAccess(tmp, dest)
 	src := path.Join(private, tmp)
 	dst := path.Join(w.release, dest)
 	if exclusive {

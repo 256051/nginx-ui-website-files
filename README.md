@@ -6,14 +6,18 @@ A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64 and Linux
 
 ## 直接安装 · 无需编译
 
-**[下载 v1.1.2 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.2/io.github.256051.website-files-1.1.2.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
+**[下载 v1.1.3 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.3/io.github.256051.website-files-1.1.3.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
 
 1. 下载 `.tar.gz`，核对 SHA-256。不要上传 GitHub 自动生成的 Source code 压缩包。
 2. 按 [安装说明](INSTALL.md#2-信任发布者) 核对发布者公钥，合并面板配置并重启 Nginx UI 管理服务。
 3. 在 **系统 → 插件 → 从文件安装** 上传原始签名包。Windows 和 Linux 使用同一个文件。
 4. 参考 [Windows 示例](sites.example.json) 或 [Ubuntu 示例](sites.linux.example.json) 设置 `sites.json`，配置目录权限，再启用插件。刷新后从 **网站管理 → 文件管理** 进入。
 
-从 v1.0.0、v1.1.0 或 v1.1.1 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
+从 v1.0.0 至 v1.1.2 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
+
+**Windows NTFS（v1.1.3）**　新文件和解压目录按目标父目录的规则继承访问权限。编辑、发布、还原时，替换同名文件会保留其现有 DACL。插件只在移入前设置暂存对象的访问权限，设置失败会中止该次写入。无需给 Nginx 开放备份目录。ZIP 不保存 NTFS 安全描述符，恢复已删除的文件会按新文件处理。升级不会追溯修复 v1.1.2 写入文件的权限，请单独核对受影响的文件。
+
+On Windows, v1.1.3 prepares NTFS permissions before publishing staged files. New entries inherit from the destination parent. Replacements retain the destination file's existing DACL. Keep backups private. Check any files previously written by v1.1.2 separately.
 
 ## 界面预览
 
@@ -72,7 +76,7 @@ try {
 }
 ```
 
-脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.2.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
+脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.3.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
 
 ## 2. 安装自行签名的包
 

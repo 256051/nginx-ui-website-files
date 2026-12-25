@@ -14,6 +14,9 @@ func siteRoot(raw string) string {
 	return raw
 }
 func pathKey(p string) string { return p }
+
+// Linux uses the modes assigned when the staged files and directories are created.
+func (workspace) prepareAccess(_, _ string) {}
 func trusted(f fs.FileInfo) {
 	check(f.Mode()&os.ModeSymlink == 0 && (f.IsDir() || f.Mode().IsRegular()), invalid)
 }
