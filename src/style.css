@@ -1,0 +1,263 @@
+.wf-manager {
+  --bg: #fff;
+  --fg: #202630;
+  --dim: #657182;
+  --line: #e8ebef;
+  --muted: #f7f9fc;
+  --blue: #1677ff;
+  --hover: #edf5ff;
+  color: var(--fg);
+  background: var(--bg);
+  padding: 20px 24px;
+  border-radius: 9px;
+  font:
+    14px/1.55 system-ui,
+    'Microsoft YaHei',
+    sans-serif;
+}
+:is(.dark, html[data-theme='dark'], body[data-theme='dark']) .wf-manager {
+  --bg: #191b1e;
+  --fg: #eee;
+  --dim: #a6afbe;
+  --line: #353941;
+  --muted: #22262b;
+  --blue: #65a7ff;
+  --hover: #1b3454;
+}
+.wf-manager * {
+  box-sizing: border-box;
+}
+.wf-manager fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.wf-manager :is(header, nav, .wf-bar, .wf-actions, .wf-end, footer, .wf-tabs) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.wf-manager strong {
+  font-size: 18px;
+  font-weight: 600;
+}
+.wf-manager a,
+.wf-manager button {
+  color: var(--blue);
+  cursor: pointer;
+  font: inherit;
+  white-space: nowrap;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.wf-manager button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+.wf-manager header {
+  gap: 20px;
+}
+.wf-manager header a,
+.wf-manager input[type='search'] {
+  margin-left: auto;
+}
+.wf-manager nav {
+  background: var(--muted);
+  padding: 4px;
+  gap: 2px;
+  border-radius: 8px;
+}
+.wf-manager nav button,
+.wf-manager .wf-tabs button {
+  color: var(--dim);
+  padding: 5px 14px;
+}
+.wf-manager nav .chosen {
+  background: var(--bg);
+  box-shadow: 0 1px 4px #0002;
+  border-radius: 6px;
+  color: var(--blue);
+  font-weight: 600;
+}
+.wf-manager .wf-tabs {
+  border-bottom: 1px solid var(--line);
+  margin: 14px 0 18px;
+  gap: 28px;
+}
+.wf-manager .wf-tabs button {
+  padding: 10px 0;
+  border-bottom: 2px solid transparent;
+}
+.wf-manager .wf-tabs .selected {
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.wf-manager :is(.wf-bar button, .wf-end button, input, textarea) {
+  font: inherit;
+  border: 1px solid var(--line);
+  color: var(--fg);
+  background: var(--bg);
+  border-radius: 6px;
+  padding: 5px 12px;
+}
+.wf-manager button:not(:disabled):hover {
+  border-color: var(--blue);
+  color: var(--blue);
+  text-decoration: underline;
+}
+.wf-manager button.primary {
+  color: white;
+  background: #1677ff;
+  border-color: #1677ff;
+}
+.wf-manager button.primary:not(:disabled):hover {
+  background: #4096ff;
+  color: white;
+  text-decoration: none;
+}
+.wf-manager :is(p, .wf-path, footer) {
+  color: var(--dim);
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.wf-manager footer {
+  justify-content: space-between;
+  font-size: 13px;
+  margin-bottom: 0;
+}
+.wf-manager .wf-table {
+  overflow: auto;
+}
+.wf-manager table {
+  width: 100%;
+  border-collapse: collapse;
+  font: inherit;
+}
+.wf-manager :is(th, td) {
+  padding: 12px 14px;
+  white-space: nowrap;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+}
+.wf-manager th {
+  background: var(--muted);
+  font-weight: 500;
+}
+.wf-manager td:first-child {
+  width: 45%;
+}
+.wf-manager td:nth-child(2),
+.wf-manager td:nth-child(3) {
+  font-size: 13px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.wf-manager tbody tr:hover {
+  background: var(--muted);
+}
+.wf-manager .wf-file {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--fg);
+  max-width: 36vw;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+.wf-manager svg {
+  flex: none;
+  color: var(--blue);
+}
+.wf-manager .wf-actions {
+  flex-wrap: nowrap;
+  gap: 16px;
+}
+.wf-manager .danger,
+.wf-manager aside.bad {
+  color: #df4343;
+}
+.wf-manager aside {
+  margin: 10px 0;
+  background: var(--hover);
+  color: var(--blue);
+  padding: 8px 12px;
+  border-radius: 6px;
+}
+.wf-manager .wf-empty {
+  text-align: center;
+  color: var(--dim);
+  padding: 48px 8px;
+}
+.wf-manager dialog {
+  background: var(--bg);
+  color: var(--fg);
+  width: min(480px, 92vw);
+  border-radius: 12px;
+  border: 0;
+  padding: 24px;
+  margin: auto;
+  box-shadow: 0 12px 60px #0002;
+}
+.wf-manager dialog.large {
+  width: min(940px, 92vw);
+}
+.wf-manager dialog::backdrop {
+  background: #08132670;
+}
+.wf-manager dialog label {
+  display: block;
+  margin: 12px 0;
+}
+.wf-manager dialog input {
+  display: block;
+  margin-top: 6px;
+  width: 100%;
+}
+.wf-manager textarea {
+  width: 100%;
+  height: 50vh;
+  resize: vertical;
+  background: var(--muted);
+  font:
+    14px/1.65 Consolas,
+    monospace;
+  tab-size: 2;
+}
+.wf-manager dialog img {
+  display: block;
+  max-width: 100%;
+  max-height: 60vh;
+  margin: auto;
+}
+.wf-manager .wf-end {
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+@media (max-width: 780px) {
+  .wf-manager {
+    padding: 14px;
+  }
+  .wf-manager header {
+    gap: 10px;
+  }
+  .wf-manager input[type='search'] {
+    margin: 0;
+    max-width: 65%;
+  }
+  .wf-manager :is(td, th):nth-child(3) {
+    display: none;
+  }
+  .wf-manager .wf-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 86px;
+  }
+  .wf-manager :is(td, th) {
+    padding: 10px 6px;
+  }
+}

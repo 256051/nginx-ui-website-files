@@ -1,0 +1,143 @@
+# Nginx UI 网站文件管理
+
+在 **网站管理 → 文件管理** 里维护 Windows 上的静态网站。可以切换站点、在线编辑文本、预览图片、下载目录、整站备份，以及从 ZIP 发布和恢复。复用 Nginx UI 的登录和菜单，无需另开网站或 TCP 端口。
+
+A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64**. Build and sign it locally. Only explicitly configured site roots are accessible through the plugin. The UI is in Simplified Chinese.
+
+> 此仓库提供源码。请从源码构建并使用自己的签名密钥。GitHub 的 “Source code (zip)” 不能直接上传到 Nginx UI。首次使用请先配置一个测试站点。
+
+## Supported platforms
+
+| 项目 | 适配范围 |
+| --- | --- |
+| Nginx UI | 以 [v3.4.0](https://github.com/0xJacky/nginx-ui/releases/tag/v3.4.0) 为基线，插件 API v1。清单最低版本 3.4.0，更高版本需重新验证 |
+| 操作系统 | 原生 Windows x64，仅打包 `windows-amd64`。依赖 Windows 文件属性、硬链接计数和命名管道 |
+| 文件系统 | 本地 NTFS，每个站点使用独立父目录。要求支持硬链接和同卷重命名 |
+| 不支持 | Linux / macOS、Windows ARM64 原生、Linux Docker、UNC 共享、映射网络盘、跨机器文件管理 |
+| 运行环境 | Nginx UI 与网站文件在同一台 Windows 机器。面板需启用插件并允许可信社区插件，宿主提供 Vue 3.5 |
+| 构建环境 | Windows x64、PowerShell 7、Go 1.27.5、Node.js 24、npm、Nginx UI 3.4.0 CLI |
+| 开发依赖 | [Go SDK](https://github.com/nginxui/plugin-sdk-go) v0.1.2、`@nginxui/plugin-sdk` 0.2.0、Vue 3、Vite 7 |
+
+公开版插件 ID 为 `io.github.256051.website-files`。界面使用 `#/website-files`，请避免同时启用注册相同路由的插件。只管理静态文件，不会修改 Nginx 配置、重载服务或管理证书。不会自动发现站点，也不会自动跟踪 Nginx 的 root 变更。
+
+## 1. 构建并签名
+
+在开发机运行以下 PowerShell 命令。修改 CLI 路径，将密钥目录放在仓库、网站目录和云同步目录之外。请妥善保存两份口令和密钥，主私钥建议离线保存。
+
+```powershell
+git clone https://github.com/256051/nginx-ui-website-files.git
+Set-Location nginx-ui-website-files
+npm.cmd ci
+
+$cli = 'C:\Tools\nginx-ui.exe'
+$keys = Join-Path $HOME '.nginx-ui-signing\website-files'
+
+# 首次构建时生成。已有密钥时跳过此段。
+$env:NGINX_UI_PLUGIN_PRIMARY_PASSWORD = Read-Host '主密钥口令' -MaskInput
+$env:NGINX_UI_PLUGIN_SIGN_PASSWORD = Read-Host '签名密钥口令' -MaskInput
+try {
+    if (!$env:NGINX_UI_PLUGIN_PRIMARY_PASSWORD -or !$env:NGINX_UI_PLUGIN_SIGN_PASSWORD) { throw '口令不能为空' }
+    & $cli plugin key init --id io.github.256051.website-files --out $keys
+    if ($LASTEXITCODE) { throw '生成密钥失败' }
+} finally {
+    Remove-Item Env:NGINX_UI_PLUGIN_PRIMARY_PASSWORD,Env:NGINX_UI_PLUGIN_SIGN_PASSWORD -ErrorAction SilentlyContinue
+}
+
+# 日常构建
+$env:NGINX_UI_PLUGIN_SIGN_PASSWORD = Read-Host '签名密钥口令' -MaskInput
+try {
+    ./build.ps1 -NginxUI $cli -Keys $keys
+} finally {
+    Remove-Item Env:NGINX_UI_PLUGIN_SIGN_PASSWORD -ErrorAction SilentlyContinue
+}
+```
+
+脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/website-files-1.0.0-windows-amd64.tar.gz`。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
+
+## 2. 在 Nginx UI 安装
+
+1. 向面板服务器传输生成的 `.tar.gz` 和 **仅公钥** `primary.pub`，核对文件哈希。不要传输任何 `.key` 或口令。
+2. 备份面板配置。在现有 `app.ini` 的 `[plugin]` 节中保留原配置及可信公钥。确认 `Enabled`、`AllowCommunityPlugins`、`AllowUploads` 为 `true`，保持 `DeveloperMode = false`。增加一行 `TrustedPublicKeys = <primary.pub 中以 RW 开头的完整公钥行> WebsiteFiles`，将占位部分替换成自己的公钥。只信任自己控制的发布密钥。
+3. 如果修改了配置，重启 Nginx UI 管理服务使配置生效。登录面板，打开 **系统 → 插件 → 从文件安装**，选择签名包，核对插件 ID、版本和签名。签名无法验证时先排查密钥。
+4. 配好以下站点目录、权限和 `sites.json` 后启用插件。若插件已运行，停用再启用以重新读取配置，随后刷新浏览器。
+
+## 3. 配置站点
+
+将 [sites.example.json](sites.example.json) 复制成 `sites.json`，存入 Nginx UI 为该插件分配的私有数据目录。默认路径为
+
+```text
+<app.ini 所在目录>\plugins\.data\io.github.256051.website-files\sites.json
+```
+
+自定义 `[plugin] Dir` 时将上述 `<app.ini 所在目录>\plugins` 换成实际插件目录。以宿主传入的 `NGINX_UI_PLUGIN_DATA_DIR` 为准。可提前创建该数据目录。配置文件不放在网站目录或插件安装包中。
+
+```json
+{
+  "user_id": "42",
+  "username": "web-editor",
+  "sites": [
+    {"domain": "www.example.com", "root": "D:/Sites/www/public"},
+    {"domain": "docs.example.com", "root": "D:/Sites/docs/public"}
+  ]
+}
+```
+
+- 在面板用户管理里核对实际管理员 ID 和用户名，替换示例值。ID 写成字符串。只授权一个用户，两个字段都必须匹配，且菜单要求管理员权限。不要填写密码或令牌。
+- 域名填写小写 ASCII 域名，不带协议、端口或路径。中文域名使用 Punycode。访问官网按钮使用 HTTPS。
+- `root` 填写已存在的网站公开目录的本地绝对路径。使用正斜线，不加结尾斜线。各站点父目录不能相同或互相嵌套。不要使用链接、目录联接、隐藏路径、8.3 短文件名或带波浪号的路径。
+- 配置必须是 UTF-8 JSON，最长 64 KiB。缺失、配置无效或任一根目录不可用时，插件初始化会拒绝文件操作。每次插件进程启动时读取一次。
+
+示例布局如下。务必核对 Nginx 的公开 root 只指向 `public`，其他站点的 root 或 alias 也不能暴露备份目录。
+
+```text
+D:\Sites\
+├─ www\
+│  ├─ public\index.html
+│  └─ .website-files\
+└─ docs\
+   ├─ public\index.html
+   └─ .website-files\
+```
+
+## Permissions
+
+插件仅声明 `http` 能力，按需启动，空闲超时 300 秒。通过宿主的认证代理及 Windows 命名管道通信。后端按站点白名单解析相对路径，使用 Go 的 `os.Root`，校验重解析点及文件硬链接。前端只接收授权域名列表。
+
+**原生插件进程继承 Nginx UI 服务账号的系统权限。** 应用内的路径检查不能替代 Windows 权限隔离。仅在受信任的管理网络或 SSH 隧道内使用。不要通过此插件管理可执行脚本目录、应用配置、凭据或私钥。
+
+| 位置 | 建议的 Nginx UI 服务账号权限 |
+| --- | --- |
+| 各级父目录 | 仅读取和遍历，不向所有站点递归授予修改权限 |
+| 指定的 public | 读取、创建文件和文件夹，子文件及子目录允许修改和删除 |
+| 预先创建的同级 .website-files | 允许该账号修改，限制其他账号访问，禁止 Web 服务对外提供此目录 |
+| 插件数据目录 | 允许宿主正常运行，限制 sites.json 的修改者，禁止网站用户写入 |
+
+## 4. 验收、备份与恢复
+
+先在测试站点新建文本文件，编辑、重新打开、重命名并删除。切换站点确认目录隔离。然后在 **备份与发布** 中创建、下载并核对 ZIP。在线编辑直接生效，修改正式文件前建议先手动备份。
+
+| 操作 | 约束 |
+| --- | --- |
+| 上传与编辑 | 单文件上限 128 MiB，同名上传会拒绝。文本编辑只支持 UTF-8，最大 2 MiB。图片预览最大 16 MiB |
+| 删除 | 只能删除单个文件或空文件夹。站点根目录的 index.html 禁止直接删除或重命名 |
+| 打包与解压 | 可打包下载目录。解压到新的子目录。ZIP 使用 UTF-8 相对路径，禁止链接、隐藏路径、设备名及上级目录 |
+| 整站发布 | ZIP 根目录必须有非空 index.html，现有站点也需有该文件。输入域名确认。展开总量上限 512 MiB，最多 10000 项 |
+| 备份与还原 | 每站最多 30 份，达到上限时先下载再删除旧备份。备份与网站同盘，请另做异地备份 |
+
+**发布和恢复会删除目标版本中没有的旧文件。** 插件先备份当前站点，再逐个更新资源，最后写入首页并清理旧文件。操作期间可能出现新旧资源混用。失败时尝试自动还原，断电、磁盘满或文件占用可能导致恢复不完整。请确保磁盘空间充足，并避免同时从其他工具写入站点。
+
+## 排查问题
+
+- **没有菜单** — 核对面板版本、管理员权限、插件启用状态及前端资源，刷新面板。
+- **配置错误或 503** — 检查数据目录和 JSON，确认每个目录存在且服务账号可访问，重新启用插件。
+- **403** — 核对登录状态、面板用户 ID 与用户名。默认没有后备管理员。
+- **备份或发布失败** — 核对 NTFS 权限、磁盘、文件锁、隐藏文件、上传大小和代理超时。检查 ZIP 是否额外包了一层文件夹。
+- **卸载** — 停用插件，另存 sites.json 和站点备份，再从面板卸载。按需撤销专门增加的目录权限和发布公钥。网站及同级备份目录需自行维护。
+
+## 开发与验证
+
+运行 `go test -count=1 ./...`、`go vet ./...` 和 `npm.cmd run build`。测试使用临时目录，覆盖站点白名单、用户校验、文件操作、路径限制、ZIP、发布及失败回滚。安装包可通过 Nginx UI CLI 在独立配置目录验签和试装。这些检查不包含对所有 Windows 版本、浏览器或生产环境的端到端验证。
+
+## 许可证
+
+[GNU Affero General Public License v3.0](LICENSE) · AGPL-3.0-only。社区项目，独立维护。

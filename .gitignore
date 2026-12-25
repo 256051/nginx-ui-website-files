@@ -1,0 +1,9 @@
+/build/
+/dist/
+/node_modules/
+/plugins/
+/database.db*
+/app.ini
+*.key
+*.xml
+sites.json
