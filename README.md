@@ -6,14 +6,14 @@ A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64 and Linux
 
 ## 直接安装 · 无需编译
 
-**[下载 v1.1.1 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.1/io.github.256051.website-files-1.1.1.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
+**[下载 v1.1.2 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.2/io.github.256051.website-files-1.1.2.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
 
 1. 下载 `.tar.gz`，核对 SHA-256。不要上传 GitHub 自动生成的 Source code 压缩包。
 2. 按 [安装说明](INSTALL.md#2-信任发布者) 核对发布者公钥，合并面板配置并重启 Nginx UI 管理服务。
 3. 在 **系统 → 插件 → 从文件安装** 上传原始签名包。Windows 和 Linux 使用同一个文件。
 4. 参考 [Windows 示例](sites.example.json) 或 [Ubuntu 示例](sites.linux.example.json) 设置 `sites.json`，配置目录权限，再启用插件。刷新后从 **网站管理 → 文件管理** 进入。
 
-已安装 v1.0.0 或 v1.1.0 的用户可沿用本项目的发布公钥和原站点配置。升级前先备份配置和网站。若使用自行签名的包，请核对发布者变化，避免误信任其他密钥。
+从 v1.0.0、v1.1.0 或 v1.1.1 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
 
 ## 界面预览
 
@@ -72,7 +72,7 @@ try {
 }
 ```
 
-脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.1.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
+脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.2.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
 
 ## 2. 安装自行签名的包
 
@@ -125,13 +125,21 @@ D:\Sites\
 
 ## Permissions
 
-**Filesystem access** — This native plugin runs with the panel service account. It writes outside its private data directory to the static roots selected in sites.json and to each root's sibling .website-files directory for backups and staging. Access is limited by the configured identity and allowlist, plus operating system permissions. Use only with trusted administrators and static content. [SDK policy discussion](https://github.com/nginxui/plugin-sdk-go/issues/4).
+**Authentication** — Nginx UI does not require a second factor for plugin HTTP endpoints. This plugin requires both the configured user ID and username. Requests with either identity header missing or empty, including service token requests, are rejected. GET requests are read-only. Directory downloads stream ZIP data directly to the response.
+
+**二次验证提示**　Nginx UI 调用插件 HTTP 接口时不会再次要求二次验证（MFA）。请保护好已登录的面板会话。插件核对配置的用户 ID 和用户名，任一身份请求头为空或缺失都会拒绝访问，包括使用服务令牌的请求。所有 GET 请求只读，目录下载直接输出 ZIP 数据流。
+
+**Filesystem access** — This native plugin runs with the panel service account. It writes outside its private data directory to the static roots selected in sites.json and to each root's sibling .website-files directory for backups and staging. Access is limited by the configured identity and allowlist, plus operating system permissions. Use only with trusted administrators and static content. [SDK policy discussion](https://github.com/nginxui/plugin-sdk-go/issues/4#issuecomment-8061687568).
 
 | 用途 | 读写范围 |
 | --- | --- |
 | 配置 | 在宿主分配的数据目录读取 sites.json，未配置时拒绝操作。 |
-| 网站内容 | 在已配置的静态网站根目录内读写、重命名、删除和发布文件，临时上传文件也在此目录。 |
-| 备份与暂存 | 在每个站点根目录同级的 .website-files 下存放 ZIP 和发布暂存文件。备份操作仅接受形如 20261124-153012.845.zip 的时间戳文件名。请为插件专用此目录。 |
+| 网站内容 | 仅在配置的站点目录内读取、创建、重命名、替换和删除正式内容。 |
+| 备份与暂存 | 上传、编辑、解压、发布、恢复和回滚的临时文件以及 ZIP 备份均位于站点根目录同级的 `.website-files`。备份操作仅接受形如 `20261124-153012.845.zip` 的时间戳文件名。 |
+
+All backups and staging must remain outside every Nginx document root and alias. Keep the sibling directory on the same filesystem as the site. The plugin fails the operation if it cannot commit from private storage.
+
+管理员须检查所有站点的 `root`、`alias` 和挂载路径，确保 Nginx 无法对外提供 `.website-files`。插件无法检查其他站点的配置。站点和暂存目录须在同一文件系统，支持硬链接和重命名。跨卷或权限不足时操作会失败。Windows 使用 NTFS 时，请在测试站点验证移入文件的 ACL 允许 Nginx 读取正式内容。
 
 插件仅声明 `http` 能力，按需启动，空闲超时 300 秒。通过宿主的认证代理与 Windows 命名管道或 Linux Unix 域套接字通信。后端按站点白名单解析相对路径，使用 Go 的 `os.Root`，校验重解析点及文件硬链接。前端只接收授权域名列表。
 

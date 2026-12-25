@@ -4,12 +4,15 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
-	sdk "github.com/nginxui/plugin-sdk-go"
+	"io"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	sdk "github.com/nginxui/plugin-sdk-go"
 )
 
 func zipped(p, s string) string {
@@ -56,10 +59,37 @@ func TestSites(t *testing.T) {
 	tagFor := func(n string) string { f, e := os.Stat(filepath.Join(dir, n)); require(e); return "&tag=" + tag(f) }
 	call("list", "", "", "", true)
 	call("versions", "", "", "", true)
+	checkZip := func() {
+		t.Helper()
+		b := call("zip", "", "", "", true)
+		z, err := zip.NewReader(strings.NewReader(b), int64(len(b)))
+		require(err)
+		if len(z.File) != 1 || z.File[0].Name != "index.html" {
+			t.Fatal("unexpected public archive")
+		}
+		in, err := z.File[0].Open()
+		require(err)
+		defer in.Close()
+		data, err := io.ReadAll(in)
+		require(err)
+		if string(data) != "original" {
+			t.Fatal("bad download")
+		}
+	}
+	checkZip()
+	call("backup-download", "", "&name=20261124-153012.845.zip", "", false)
 	call("publish", "", "&confirm=wrong", zipped("index.html", "bad"), false)
 	if _, err := os.Stat(filepath.Join(root, private)); !os.IsNotExist(err) {
 		t.Fatal("unexpected backup directory")
 	}
+	// Even an inaccessible workspace must not prevent a streamed download.
+	require(os.WriteFile(filepath.Join(root, private), []byte("blocked"), 0600))
+	checkZip()
+	call("upload", "new.txt", "", "never public", false)
+	if _, err := os.Stat(filepath.Join(dir, "new.txt")); !os.IsNotExist(err) {
+		t.Fatal("public fallback")
+	}
+	require(os.Remove(filepath.Join(root, private)))
 	require(os.Mkdir(filepath.Join(root, private), 0700))
 	unrelated := filepath.Join(root, private, "unrelated.zip")
 	require(os.WriteFile(unrelated, []byte("private"), 0600))
@@ -85,6 +115,7 @@ func TestSites(t *testing.T) {
 		call("upload", p, "", "", false)
 	}
 	require(os.Link(secret, filepath.Join(dir, "link")))
+	call("zip", "", "", "", false)
 	call("download", "link", "", "", false)
 	call("edit", "link", tagFor("link"), "oops", false)
 	require(os.Remove(filepath.Join(dir, "link")))
@@ -105,6 +136,7 @@ func TestSites(t *testing.T) {
 	call("remove", "文档", tagFor("文档"), "", true)
 	call("upload", "file.zip", "", zipped("path/sub.txt", "ok"), true)
 	call("unzip", "file.zip", "&name=extract", "", true)
+	call("unzip", "file.zip", "&name=extract", "", false)
 	if call("download", "extract/path/sub.txt", "", "", true) != "ok" {
 		t.Fatal("unpack")
 	}
@@ -150,5 +182,62 @@ func TestSites(t *testing.T) {
 	require(e)
 	if string(b) != "outside" {
 		t.Fatal("escape")
+	}
+	files, err := os.ReadDir(filepath.Join(root, private))
+	require(err)
+	for _, file := range files {
+		if file.Name() != "unrelated.zip" && !versionName(file.Name()) {
+			t.Fatal("leftover staging entry", file.Name())
+		}
+	}
+}
+
+type interruptedBody struct{ check func() }
+
+func (b interruptedBody) Read(p []byte) (int, error) {
+	b.check()
+	return copy(p, "unfinished"), io.ErrUnexpectedEOF
+}
+
+func TestUploadStaysPrivate(t *testing.T) {
+	base := t.TempDir()
+	live := filepath.Join(base, "public")
+	require(os.Mkdir(live, 0755))
+	h := handler{userID: "42", username: "operator", sites: map[string]website{"test": {base, "public"}}}
+	seen := false
+	body := interruptedBody{func() {
+		seen = true
+		files, err := os.ReadDir(live)
+		require(err)
+		if len(files) != 0 {
+			t.Fatal("partial file in document root")
+		}
+		staged, err := os.ReadDir(filepath.Join(base, private))
+		require(err)
+		if len(staged) != 1 || !strings.HasPrefix(staged[0].Name(), ".upload-") {
+			t.Fatal("not staged privately")
+		}
+	}}
+	for _, identity := range [][2]string{{"", ""}, {"42", ""}, {"", "operator"}, {"42", "operator"}} {
+		r := httptest.NewRequest("POST", "/upload?site=test&path=test.txt", body)
+		r.Header.Set(sdk.HeaderUserID, identity[0])
+		r.Header.Set(sdk.HeaderUser, identity[1])
+		r.Header.Set("X-Website-Files", "1")
+		w := httptest.NewRecorder()
+		h.serve(w, r)
+		if identity[0] == "" || identity[1] == "" {
+			if w.Code != 403 || seen {
+				t.Fatal("empty user header accepted")
+			}
+		} else if !seen || w.Code == 200 {
+			t.Fatal("expected interrupted write")
+		}
+	}
+	for _, d := range []string{live, filepath.Join(base, private)} {
+		files, err := os.ReadDir(d)
+		require(err)
+		if len(files) != 0 {
+			t.Fatal("abandoned upload", files)
+		}
 	}
 }

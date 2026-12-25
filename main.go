@@ -58,6 +58,9 @@ func check(ok bool, e issue) {
 }
 func report(w http.ResponseWriter) {
 	if v := recover(); v != nil {
+		if v == http.ErrAbortHandler {
+			panic(v)
+		}
 		msg := "操作未完成，请检查目录、权限或文件占用"
 		code := 400
 		if e, ok := v.(error); ok {
@@ -152,20 +155,21 @@ func copyLimited(w io.Writer, src io.Reader, limit int64) int64 {
 	check(n <= limit, tooLarge)
 	return n
 }
-func put(r *os.Root, p string, src io.Reader, replace bool, limit int64) {
-	tmp := path.Join(path.Dir(p), ".upload-"+tempID())
+
+// writePrivate is called only with a private workspace or a directory inside it.
+func writePrivate(r *os.Root, tmp string, src io.Reader, limit int64) {
 	f, e := r.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
 	require(e)
-	defer r.Remove(tmp)
+	defer func() {
+		if v := recover(); v != nil {
+			_ = r.Remove(tmp)
+			panic(v)
+		}
+	}()
 	defer f.Close()
 	copyLimited(f, src, limit)
 	require(f.Sync())
 	require(f.Close())
-	if !replace {
-		require(r.Link(tmp, p))
-		return
-	}
-	require(r.Rename(tmp, p))
 }
 
 type entry struct {
@@ -211,7 +215,7 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, string(configError), 503)
 		return
 	}
-	if u.ID != h.userID || u.Name != h.username {
+	if u.ID == "" || u.Name == "" || u.ID != h.userID || u.Name != h.username {
 		http.Error(w, "仅限站点管理员", 403)
 		return
 	}
@@ -249,9 +253,14 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 	case "download":
 		download(w, req, r, p)
 		return
+	case "zip":
+		downloadZip(w, r, p)
+		return
 	case "upload":
 		absent(r, p)
-		put(r, p, req.Body, false, maxFile)
+		work := openWorkspace(parent, r, site.release)
+		defer work.store.Close()
+		work.put(p, req.Body, false, maxFile)
 	case "edit":
 		check(!match().IsDir(), invalid)
 		in := safeOpen(r, p)
@@ -261,7 +270,9 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 		check(len(b) <= 2<<20 && utf8.Valid(b), tooLarge)
 		check(pathKey(p) != "index.html" || len(strings.TrimSpace(string(b))) > 0, invalid)
 		match()
-		put(r, p, strings.NewReader(string(b)), true, 2<<20)
+		work := openWorkspace(parent, r, site.release)
+		defer work.store.Close()
+		work.put(p, strings.NewReader(string(b)), true, 2<<20)
 	case "mkdir":
 		absent(r, p)
 		require(r.Mkdir(p, 0755))
@@ -275,8 +286,8 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 		protect()
 		match()
 		require(r.Remove(p))
-	case "zip", "unzip", "backup", "restore", "publish", "versions", "backup-download", "backup-remove":
-		archiveAction(w, req, op, parent, r, p)
+	case "unzip", "backup", "restore", "publish", "versions", "backup-download", "backup-remove":
+		archiveAction(w, req, op, parent, r, site.release, p)
 		return
 	default:
 		panic(invalid)

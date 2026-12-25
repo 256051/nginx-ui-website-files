@@ -2,7 +2,9 @@ package main
 
 import (
 	"archive/zip"
+	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"os"
 	"path"
@@ -37,8 +39,52 @@ func compress(src, dst *os.Root, name string) {
 	require(e)
 	defer dst.Remove(tmp)
 	defer f.Close()
-	zw := zip.NewWriter(f)
-	for _, p := range walk(src) {
+	zipTo(src, walk(src), f)
+	require(f.Sync())
+	require(f.Close())
+	require(dst.Rename(tmp, name))
+}
+
+type zipStream struct {
+	writer  io.Writer
+	started bool
+}
+
+func (s *zipStream) Write(b []byte) (int, error) {
+	s.started = true
+	return s.writer.Write(b)
+}
+
+// A GET must work with a read-only site and no private directory.
+func downloadZip(w http.ResponseWriter, live *os.Root, p string) {
+	dir := sub(live, p)
+	defer dir.Close()
+	files := walk(dir)
+	name := path.Base(p)
+	if name == "." {
+		name = "site"
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name + ".zip"}))
+	stream := &zipStream{writer: w}
+	// End a failed stream as a transport error instead of appending a text
+	// response to a partial ZIP that has already started downloading.
+	defer func() {
+		if v := recover(); v != nil {
+			if !stream.started {
+				w.Header().Del("Content-Disposition")
+				w.Header().Del("Content-Type")
+				panic(v)
+			}
+			panic(http.ErrAbortHandler)
+		}
+	}()
+	zipTo(dir, files, stream)
+}
+
+func zipTo(src *os.Root, files []string, out io.Writer) {
+	zw := zip.NewWriter(out)
+	for _, p := range files {
 		info := inspect(src, p)
 		head, e := zip.FileInfoHeader(info)
 		require(e)
@@ -55,9 +101,6 @@ func compress(src, dst *os.Root, name string) {
 		}
 	}
 	require(zw.Close())
-	require(f.Sync())
-	require(f.Close())
-	require(dst.Rename(tmp, name))
 }
 func unpack(src *os.Root, name string, dst *os.Root) {
 	f := safeOpen(src, name)
@@ -87,7 +130,7 @@ func unpack(src *os.Root, name string, dst *os.Root) {
 			in, e := z.Open()
 			require(e)
 			defer in.Close()
-			put(dst, p, in, false, int64(z.UncompressedSize64))
+			writePrivate(dst, p, in, int64(z.UncompressedSize64))
 		}()
 	}
 }
@@ -113,18 +156,19 @@ func saveVersion(r, store *os.Root) string {
 	compress(r, store, n)
 	return n
 }
-func copyEntry(from, to *os.Root, p string) {
+func copyEntry(from *os.Root, work workspace, p string) {
 	if inspect(from, p).IsDir() {
-		makeDir(to, p)
+		makeDir(work.live, p)
 		return
 	}
 	f := safeOpen(from, p)
 	defer f.Close()
-	put(to, p, f, true, maxFile)
+	work.put(p, f, true, maxFile)
 }
 
 // Write assets before index.html and remove stale files only after the new entry point is ready.
-func syncTree(src, dst *os.Root) {
+func syncTree(src *os.Root, work workspace) {
+	dst := work.live
 	add := walk(src)
 	prior := walk(dst)
 	keep := map[string]bool{}
@@ -132,10 +176,10 @@ func syncTree(src, dst *os.Root) {
 		k := pathKey(p)
 		keep[k] = true
 		if k != "index.html" {
-			copyEntry(src, dst, p)
+			copyEntry(src, work, p)
 		}
 	}
-	copyEntry(src, dst, "index.html")
+	copyEntry(src, work, "index.html")
 	slices.Reverse(prior)
 	for _, p := range prior {
 		if !keep[pathKey(p)] {
@@ -143,7 +187,8 @@ func syncTree(src, dst *os.Root) {
 		}
 	}
 }
-func publish(src, live, store *os.Root) (n string) {
+func publish(src *os.Root, work workspace) (n string) {
+	live, store := work.live, work.store
 	for _, d := range []*os.Root{src, live} {
 		f, e := d.Lstat("index.html")
 		check(e == nil && f.Mode().IsRegular() && f.Size() > 0, "发布包根目录必须含有有效的 index.html")
@@ -164,15 +209,15 @@ func publish(src, live, store *os.Root) (n string) {
 						panic(issue("自动还原未完成，请从备份恢复 " + n))
 					}
 				}()
-				syncTree(orig, live)
+				syncTree(orig, work)
 			}()
 			panic(issue("发布未完成，已恢复原版本"))
 		}
 	}()
-	syncTree(src, live)
+	syncTree(src, work)
 	return n
 }
-func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, r *os.Root, p string) {
+func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, r *os.Root, release, p string) {
 	q := req.URL.Query()
 	if op == "publish" || op == "restore" || op == "backup-remove" {
 		check(q.Get("confirm") == q.Get("site"), "请确认域名")
@@ -185,8 +230,8 @@ func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, 
 			send(w, []entry{})
 			return
 		}
-		check(op == "backup" || op == "publish" || op == "zip" || op == "unzip", invalid)
-		require(parent.Mkdir(private, 0700))
+		check(op == "backup" || op == "publish" || op == "unzip", invalid)
+		makeDirPrivate(parent)
 	}
 	check(inspect(parent, private).IsDir(), invalid)
 	store := sub(parent, private)
@@ -211,17 +256,13 @@ func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, 
 		download(w, req, store, leaf(q.Get("name")))
 		return
 	}
-	if op == "zip" {
-		dir := sub(r, p)
-		defer dir.Close()
-		n := ".download-" + tempID() + ".zip"
-		compress(dir, store, n)
-		defer store.Remove(n)
-		download(w, req, store, n)
-		return
-	}
+	work := workspace{parent, r, store, release}
 	tmp := ".stage-" + tempID()
-	require(store.Mkdir(tmp, 0700))
+	mode := fs.FileMode(0700)
+	if op == "unzip" {
+		mode = 0755
+	} // This directory becomes the final public folder.
+	require(store.Mkdir(tmp, mode))
 	defer store.RemoveAll(tmp)
 	stage := sub(store, tmp)
 	defer stage.Close()
@@ -231,22 +272,14 @@ func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, 
 		unpack(r, p, stage)
 		dst := path.Join(path.Dir(p), leaf(q.Get("name")))
 		absent(r, dst)
-		// Keep staging files outside the live directory until validation succeeds.
-		hidden := path.Join(path.Dir(p), tmp)
-		require(r.Mkdir(hidden, 0755))
-		defer r.RemoveAll(hidden)
-		target := sub(r, hidden)
-		defer target.Close()
-		for _, x := range walk(stage) {
-			copyEntry(stage, target, x)
-		}
-		require(target.Close())
-		require(r.Rename(hidden, dst))
+		walk(stage)
+		require(stage.Close())
+		work.commit(tmp, dst, false)
 		send(w, true)
 		return
 	case "publish":
 		archive := ".release-" + tempID()
-		put(store, archive, req.Body, false, maxFile)
+		writePrivate(store, archive, req.Body, maxFile)
 		defer store.Remove(archive)
 		unpack(store, archive, stage)
 	case "restore":
@@ -254,5 +287,5 @@ func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, 
 	default:
 		panic(invalid)
 	}
-	send(w, publish(stage, r, store))
+	send(w, publish(stage, work))
 }
