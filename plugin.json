@@ -1,8 +1,26 @@
 {
   "id": "io.github.256051.website-files",
-  "name": "网站文件管理",
-  "description": "管理 Windows 与 Linux 静态站点文件，按域名配置访问范围，支持 ZIP 备份、发布和还原。",
-  "version": "1.1.0",
+  "name": "Website Files",
+  "description": "Edit static sites and deploy ZIP releases on Windows and Linux. Writes to configured web roots and sibling backup folders. Chinese interface.",
+  "version": "1.1.1",
+  "homepage_url": "https://github.com/256051/nginx-ui-website-files",
+  "icon_path": "icon.svg",
+  "screenshots": [
+    { "id": "files", "path": "docs/files.png", "caption": "Switch between allowed sites, upload files and download directories." },
+    { "id": "editor", "path": "docs/editor.png", "caption": "Edit a UTF-8 file and check the destination before saving." },
+    { "id": "backups", "path": "docs/backups.png", "caption": "Create a backup, publish a ZIP or restore a previous version." }
+  ],
+  "i18n": {
+    "zh_CN": {
+      "name": "网站文件管理",
+      "description": "管理 Windows 和 Linux 静态网站，在线编辑、发布 ZIP、备份和恢复。会写入指定网站根目录及同级备份目录。",
+      "screenshot_captions": {
+        "files": "在授权网站之间切换、上传文件、打包下载目录。",
+        "editor": "编辑 UTF-8 文件，保存前核对目标域名和文件名。",
+        "backups": "备份当前网站、发布 ZIP 或恢复历史版本。"
+      }
+    }
+  },
   "api_version": 1,
   "min_nginx_ui_version": "3.4.0",
   "server": {

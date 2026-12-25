@@ -15,11 +15,14 @@ try {
     if ((go env GOOS) -ne 'windows' -or (go env GOARCH) -ne 'amd64') {
         throw 'Build on Windows with Go targeting windows/amd64.'
     }
-    $version = (Get-Content plugin.json -Raw | ConvertFrom-Json).version
+    $manifest = Get-Content plugin.json -Raw | ConvertFrom-Json
+    foreach ($shot in $manifest.screenshots) {
+        if (!(Test-Path -LiteralPath $shot.path -PathType Leaf)) { throw "Missing screenshot $($shot.path)" }
+    }
     $run = Join-Path $PSScriptRoot "build/$([guid]::NewGuid().ToString('N'))"
     $stage = Join-Path $run 'package'
     $verify = Join-Path $run 'verify'
-    $archive = Join-Path $run "website-files-$version-windows-linux-amd64.tar.gz"
+    $archive = Join-Path $run "$($manifest.id)-$($manifest.version).tar.gz"
     New-Item -ItemType Directory -Path "$stage/dist/windows-amd64","$stage/webapp/dist","$stage/dist/linux-amd64",$verify -Force | Out-Null
     go test -count=1 ./...
     Assert-ExitCode
@@ -41,10 +44,12 @@ try {
     npm.cmd run build
     Assert-ExitCode
     Copy-Item dist/main.js,dist/style.css "$stage/webapp/dist"
-    Copy-Item plugin.json,README.md,INSTALL.md,LICENSE,sites.example.json,sites.linux.example.json $stage
+    Copy-Item plugin.json,icon.svg,README.md,INSTALL.md,LICENSE,sites.example.json,sites.linux.example.json $stage
     & $NginxUI plugin lint $stage
     Assert-ExitCode
-    & $NginxUI plugin pack --key "$Keys/signing.key" $stage $archive
+    & $NginxUI plugin pack --key "$Keys/signing.key" $stage "$run/packed.tar.gz"
+    Assert-ExitCode
+    go run ./tools/packmode plugin.json "$run/packed.tar.gz" $archive
     Assert-ExitCode
 
     # Inspect with an isolated database and the publisher's public key.
@@ -60,6 +65,8 @@ try {
         $info
         if (!($info -match '^trust: community$')) { throw 'Signature verification failed' }
     } finally { Pop-Location }
+    $hash = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText("$archive.sha256", "$hash  $(Split-Path -Leaf $archive)" + [char]10, [Text.Encoding]::ASCII)
     Write-Output "Archive $archive"
-    Write-Output "SHA256 $((Get-FileHash -LiteralPath $archive).Hash)"
+    Write-Output "SHA256 $hash"
 } finally { Pop-Location }

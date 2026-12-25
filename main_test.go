@@ -55,6 +55,22 @@ func TestSites(t *testing.T) {
 	}
 	tagFor := func(n string) string { f, e := os.Stat(filepath.Join(dir, n)); require(e); return "&tag=" + tag(f) }
 	call("list", "", "", "", true)
+	call("versions", "", "", "", true)
+	call("publish", "", "&confirm=wrong", zipped("index.html", "bad"), false)
+	if _, err := os.Stat(filepath.Join(root, private)); !os.IsNotExist(err) {
+		t.Fatal("unexpected backup directory")
+	}
+	require(os.Mkdir(filepath.Join(root, private), 0700))
+	unrelated := filepath.Join(root, private, "unrelated.zip")
+	require(os.WriteFile(unrelated, []byte("private"), 0600))
+	if bytes.Contains([]byte(call("versions", "", "", "", true)), []byte("unrelated")) {
+		t.Fatal("unrelated item listed")
+	}
+	call("backup-download", "", "&name=unrelated.zip", "", false)
+	call("backup-remove", "", "&name=unrelated.zip&confirm=test"+tagFor("../"+private+"/unrelated.zip"), "", false)
+	if _, err := os.Stat(unrelated); err != nil {
+		t.Fatal(err)
+	}
 	call("list", "", "&anonymous", "", false)
 	other := httptest.NewRequest("GET", "/list?site=other.example.com", nil)
 	other.Header.Set(sdk.HeaderUserID, "1")

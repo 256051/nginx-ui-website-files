@@ -91,10 +91,24 @@ func unpack(src *os.Root, name string, dst *os.Root) {
 		}()
 	}
 }
+
+const versionFormat = "20060102-150405.000.zip"
+
+func versionName(s string) bool {
+	t, err := time.Parse(versionFormat, s)
+	return err == nil && t.Format(versionFormat) == s
+}
+
+// Only expose snapshots in our timestamp format. Other files in the private
+// directory are not available through the file manager.
+func versions(store *os.Root) []entry {
+	return slices.DeleteFunc(listing(store, "."), func(f entry) bool { return f.Dir || !versionName(f.Name) })
+}
+
 func saveVersion(r, store *os.Root) string {
-	items := listing(store, ".")
+	items := versions(store)
 	check(len(items) < 30, "备份已达 30 份，请先下载并整理历史备份")
-	n := time.Now().Format("20060102-150405.000") + ".zip"
+	n := time.Now().Format(versionFormat)
 	absent(store, n)
 	compress(r, store, n)
 	return n
@@ -159,15 +173,26 @@ func publish(src, live, store *os.Root) (n string) {
 	return n
 }
 func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, r *os.Root, p string) {
+	q := req.URL.Query()
+	if op == "publish" || op == "restore" || op == "backup-remove" {
+		check(q.Get("confirm") == q.Get("site"), "请确认域名")
+	}
+	if op == "backup-download" || op == "backup-remove" || op == "restore" {
+		check(versionName(q.Get("name")), invalid)
+	}
 	if _, err := parent.Lstat(private); os.IsNotExist(err) {
+		if op == "versions" {
+			send(w, []entry{})
+			return
+		}
+		check(op == "backup" || op == "publish" || op == "zip" || op == "unzip", invalid)
 		require(parent.Mkdir(private, 0700))
 	}
 	check(inspect(parent, private).IsDir(), invalid)
 	store := sub(parent, private)
 	defer store.Close()
-	q := req.URL.Query()
 	if op == "versions" {
-		send(w, listing(store, "."))
+		send(w, versions(store))
 		return
 	}
 	if op == "backup" {
@@ -177,7 +202,7 @@ func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, 
 	if op == "backup-remove" {
 		name := leaf(q.Get("name"))
 		f := inspect(store, name)
-		check(!f.IsDir() && strings.HasSuffix(name, ".zip") && tag(f) == q.Get("tag") && q.Get("confirm") == q.Get("site"), invalid)
+		check(!f.IsDir() && tag(f) == q.Get("tag"), invalid)
 		require(store.Remove(name))
 		send(w, true)
 		return
@@ -229,6 +254,5 @@ func archiveAction(w http.ResponseWriter, req *http.Request, op string, parent, 
 	default:
 		panic(invalid)
 	}
-	check(q.Get("confirm") == q.Get("site"), "请确认域名")
 	send(w, publish(stage, r, store))
 }

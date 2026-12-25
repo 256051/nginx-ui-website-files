@@ -6,14 +6,24 @@ A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64 and Linux
 
 ## 直接安装 · 无需编译
 
-**[下载 v1.1.0 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.0/website-files-1.1.0-windows-linux-amd64.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
+**[下载 v1.1.1 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.1/io.github.256051.website-files-1.1.1.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
 
 1. 下载 `.tar.gz`，核对 SHA-256。不要上传 GitHub 自动生成的 Source code 压缩包。
 2. 按 [安装说明](INSTALL.md#2-信任发布者) 核对发布者公钥，合并面板配置并重启 Nginx UI 管理服务。
 3. 在 **系统 → 插件 → 从文件安装** 上传原始签名包。Windows 和 Linux 使用同一个文件。
 4. 参考 [Windows 示例](sites.example.json) 或 [Ubuntu 示例](sites.linux.example.json) 设置 `sites.json`，配置目录权限，再启用插件。刷新后从 **网站管理 → 文件管理** 进入。
 
-已安装 v1.0.0 的用户可沿用本项目的发布公钥和原站点配置。升级前先备份配置和网站。若使用自行签名的包，请核对发布者变化，避免误信任其他密钥。
+已安装 v1.0.0 或 v1.1.0 的用户可沿用本项目的发布公钥和原站点配置。升级前先备份配置和网站。若使用自行签名的包，请核对发布者变化，避免误信任其他密钥。
+
+## 界面预览
+
+以下截图使用示例数据和实际的 Vue 文件管理组件。网站地址及文件内容均为演示用途。
+
+![网站文件列表](docs/files.png)
+
+| 在线编辑 | 备份与发布 |
+| --- | --- |
+| ![在线编辑网页](docs/editor.png) | ![站点备份与发布](docs/backups.png) |
 
 ## Supported platforms
 
@@ -62,7 +72,7 @@ try {
 }
 ```
 
-脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/website-files-1.1.0-windows-linux-amd64.tar.gz`。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
+脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.1.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
 
 ## 2. 安装自行签名的包
 
@@ -114,6 +124,14 @@ D:\Sites\
 ```
 
 ## Permissions
+
+**Filesystem access** — This native plugin runs with the panel service account. It writes outside its private data directory to the static roots selected in sites.json and to each root's sibling .website-files directory for backups and staging. Access is limited by the configured identity and allowlist, plus operating system permissions. Use only with trusted administrators and static content. [SDK policy discussion](https://github.com/nginxui/plugin-sdk-go/issues/4).
+
+| 用途 | 读写范围 |
+| --- | --- |
+| 配置 | 在宿主分配的数据目录读取 sites.json，未配置时拒绝操作。 |
+| 网站内容 | 在已配置的静态网站根目录内读写、重命名、删除和发布文件，临时上传文件也在此目录。 |
+| 备份与暂存 | 在每个站点根目录同级的 .website-files 下存放 ZIP 和发布暂存文件。备份操作仅接受形如 20261124-153012.845.zip 的时间戳文件名。请为插件专用此目录。 |
 
 插件仅声明 `http` 能力，按需启动，空闲超时 300 秒。通过宿主的认证代理与 Windows 命名管道或 Linux Unix 域套接字通信。后端按站点白名单解析相对路径，使用 Go 的 `os.Root`，校验重解析点及文件硬链接。前端只接收授权域名列表。
 
