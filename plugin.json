@@ -2,7 +2,7 @@
   "id": "io.github.256051.website-files",
   "name": "Website Files",
   "description": "Edit static sites and deploy ZIP releases on Windows and Linux. Writes to configured web roots and sibling backup folders. Chinese interface.",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "homepage_url": "https://github.com/256051/nginx-ui-website-files",
   "icon_path": "icon.svg",
   "screenshots": [
@@ -15,7 +15,7 @@
       "name": "网站文件管理",
       "permission_reasons": {
         "sites.read": "仅供超级管理员选择面板中已启用的站点。",
-        "nginx.config.read": "仅从已启用站点的配置中识别静态域名和根目录，只显示白名单内的映射。",
+        "nginx.config.read": "从已启用站点的配置识别静态域名和根目录。仅超级管理员可审批服务器限定范围内的目录。",
         "core_api": "仅查询面板用户列表（GET /api/users），供插件超级管理员选择及核对已有账号。不会修改面板用户。"
       },
       "description": "管理 Windows 和 Linux 静态网站，在线编辑、发布 ZIP、备份和恢复。会写入指定网站根目录及同级备份目录。",
@@ -37,7 +37,7 @@
   "permissions": ["core_api", "sites.read", "nginx.config.read"],
   "permission_reasons": {
     "sites.read": "List enabled sites for the plugin owner to select.",
-    "nginx.config.read": "Identify static domains and approved web roots in enabled site configurations. Never change Nginx configuration.",
+    "nginx.config.read": "Identify static domains and roots in enabled sites for owner approval within the operator-defined base. Never change Nginx configuration.",
     "core_api": "Only query GET /api/users so the plugin owner can select and verify existing administrators. No panel accounts are modified."
   },
   "http": { "listen": "unix" },

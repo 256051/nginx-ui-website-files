@@ -307,6 +307,26 @@
 .wf-manager .wf-access footer {
   padding-top: 10px;
 }
+.wf-manager .wf-roots td:first-child {
+  max-width: 45vw;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.wf-manager .wf-roots code {
+  font-size: 13px;
+  white-space: normal;
+}
+.wf-manager .wf-domain {
+  margin-top: 4px;
+  color: var(--dim);
+}
+.wf-manager .wf-role.pending {
+  color: #b96900;
+  background: #ffba3826;
+}
+.wf-manager .wf-roots .wf-actions {
+  flex-wrap: wrap;
+}
 .wf-manager .wf-choices {
   margin: 10px 0 18px;
   max-height: min(22vh, 190px);

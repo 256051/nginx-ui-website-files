@@ -19,6 +19,8 @@ import (
 
 // This file is provisioned by the server operator. No HTTP method can write it.
 type managementPolicy struct {
+	scope    directoryScope
+	initial  []string
 	ID       string   `json:"user_id"`
 	Name     string   `json:"username"`
 	Roots    []string `json:"allowed_roots"`
@@ -51,6 +53,9 @@ func loadPolicy(dir *os.Root, h *handler) *managementPolicy {
 	b := readPrivate(dir, "management.json", 65536)
 	p := &managementPolicy{revision: fingerprint(b)}
 	strictJSON(bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf}), p)
+	p.scope = readScope(dir)
+	p.initial = p.Roots
+	p.applyRules(h.config.Directories)
 	p.validate(h)
 	return p
 }
@@ -77,10 +82,11 @@ type snapshot struct {
 	Before []byte `json:"before"`
 }
 type editRequest struct {
-	Revision string          `json:"revision"`
-	Users    []administrator `json:"users,omitempty"`
-	Sites    []siteConfig    `json:"sites,omitempty"`
-	Restore  string          `json:"restore,omitempty"`
+	Directories *directoryRules `json:"directories,omitempty"`
+	Revision    string          `json:"revision"`
+	Users       []administrator `json:"users,omitempty"`
+	Sites       []siteConfig    `json:"sites,omitempty"`
+	Restore     string          `json:"restore,omitempty"`
 }
 
 func historyNames(dir *os.Root) []string {
@@ -161,15 +167,18 @@ func (h *handler) manage(w http.ResponseWriter, r *http.Request, a identity) {
 		http.Error(w, "仅限超级管理员", http.StatusForbidden)
 		return
 	}
-	picker := r.URL.Path == "/management/sites" && r.Method == http.MethodGet
+	directories := r.URL.Path == "/management/directories"
+	picker := (directories || r.URL.Path == "/management/sites") && r.Method == http.MethodGet
 	check(r.URL.Path == "/management" || picker, invalid)
 	dir, err := os.OpenRoot(h.data)
 	require(err)
 	defer dir.Close()
 	old := readPrivate(dir, "sites.json", 65536)
+	check(readScope(dir) == h.policy.scope, stale)
 	check(fingerprint(old) == h.revision && fingerprint(readPrivate(dir, "management.json", 65536)) == h.policy.revision, stale)
 	if picker {
-		send(w, h.discover(r.Context()))
+		check(!directories || h.policy.scope.Base != "", deniedPolicy)
+		send(w, h.discoverSites(r.Context(), directories))
 		return
 	}
 	names := historyNames(dir)
@@ -178,7 +187,7 @@ func (h *handler) manage(w http.ResponseWriter, r *http.Request, a identity) {
 		for _, name := range names[:min(len(names), historyLimit)] {
 			history = append(history, historyEntry(dir, name).Change)
 		}
-		send(w, map[string]any{"policy": h.policy, "revision": h.revision, "users": h.config.Users, "sites": h.config.Sites, "history": history})
+		send(w, map[string]any{"policy": h.policy, "revision": h.revision, "users": h.config.Users, "sites": h.config.Sites, "history": history, "directory_base": h.policy.scope.Base, "directories": h.policy.rules(h.config)})
 		return
 	}
 	check(r.Method == http.MethodPost && r.Header.Get("X-Website-Files") == "1", invalid)
@@ -192,34 +201,36 @@ func (h *handler) manage(w http.ResponseWriter, r *http.Request, a identity) {
 	var raw []byte
 	if input.Restore != "" {
 		name := "change-" + input.Restore + ".json"
-		check(input.Users == nil && input.Sites == nil && slices.Contains(names, name), invalid)
+		check(input.Directories == nil && input.Users == nil && input.Sites == nil && slices.Contains(names, name), invalid)
 		snap := historyEntry(dir, name)
 		raw = snap.Before
 		action = "恢复至 " + snap.Change.At.Local().Format("2006-01-02 15:04:05") + " 变更前"
 	} else {
 		check(len(input.Users) > 0 && len(input.Sites) > 0, configError)
-		for _, s := range input.Sites {
-			check(slices.Contains(h.policy.Roots, s.Root), deniedPolicy)
+		if input.Directories == nil {
+			input.Directories = h.config.Directories
 		}
-		var choices *siteChoices
-		for _, s := range input.Sites {
-			if slices.Contains(h.config.Sites, s) {
-				continue
-			}
-			if choices == nil {
-				choices = h.discover(r.Context())
-			}
-			check(slices.ContainsFunc(choices.Sites, func(c siteChoice) bool { return c.siteConfig == s }), "站点未启用、配置已变更或目录未获批准，请刷新站点列表")
-		}
-		raw, err = json.Marshal(configuration{Users: input.Users, Sites: input.Sites})
+		raw, err = json.Marshal(configuration{Users: input.Users, Sites: input.Sites, Directories: input.Directories})
 		require(err)
 	}
+	var proposed configuration
+	strictJSON(bytes.TrimPrefix(raw, []byte{0xef, 0xbb, 0xbf}), &proposed)
+	policy, changes := h.validateDirectories(r.Context(), proposed, input.Restore != "")
 	next := parseSites(h.data, raw)
-	h.policy.validate(next)
+	policy.validate(next)
 	check(!bytes.Equal(raw, old), "配置没有变化")
 	check(len(h.transfers) == 0, "有分片上传尚未结束，请等待上传完成或过期后重试")
 	now := time.Now().UTC()
 	entry := change{ID: now.Format("20060102-150405.000000000") + "-" + rand.Text(), At: now, By: a.name + " (#" + a.id + ")", Action: action, Changes: describeChanges(h.config, next.config)}
+	if len(changes) > 0 {
+		if input.Restore == "" {
+			entry.Action = "更新目录白名单"
+		}
+		if slices.Equal(entry.Changes, []string{"调整显示顺序或配置格式"}) {
+			entry.Changes = nil
+		}
+		entry.Changes = append(changes, entry.Changes...)
+	}
 	saved, err := json.Marshal(snapshot{entry, old})
 	require(err)
 	check(len(saved) <= 2<<20, tooLarge)
@@ -237,8 +248,10 @@ func (h *handler) manage(w http.ResponseWriter, r *http.Request, a identity) {
 		}
 	}()
 	check(fingerprint(readPrivate(dir, "sites.json", 65536)) == h.revision && fingerprint(readPrivate(dir, "management.json", 65536)) == h.policy.revision, stale)
+	check(readScope(dir) == h.policy.scope, stale)
 	replacePrivate(dir, "sites.json", raw)
 	committed = true
+	h.policy = policy
 	h.allowed, h.sites, h.config, h.revision = next.allowed, next.sites, next.config, fingerprint(raw)
 	for _, expired := range names[min(len(names), historyLimit-1):] {
 		history.Remove(expired)

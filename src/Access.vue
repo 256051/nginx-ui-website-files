@@ -12,15 +12,80 @@ const error = ref(''),
   edit = ref(null),
   dialog = ref(null),
   invalid = ref('')
-const value = () => JSON.stringify({ users: info.value.users, sites: info.value.sites })
+const value = () =>
+  JSON.stringify({
+    users: info.value.users,
+    sites: info.value.sites,
+    directories: info.value.directories,
+  })
 const dirty = computed(() => info.value && value() !== original.value)
+const approved = computed(() => info.value.directories?.approved ?? info.value.policy.allowed_roots)
 const hasFreeRoot = computed(() =>
-  info.value.policy.allowed_roots.some((root) => !info.value.sites.some((s) => s.root === root)),
+  approved.value.some((root) => !info.value.sites.some((s) => s.root === root)),
 )
 const owner = (u) =>
   u.user_id === info.value.policy.user_id && u.username === info.value.policy.username
 const time = (t) => new Date(t).toLocaleString('zh-CN', { hour12: false })
-const tabs = ['管理员授权', '站点管理', '变更与恢复']
+const tabs = ['管理员授权', '站点管理', '目录白名单', '变更与恢复']
+const catalog = ref([]),
+  scanError = ref(''),
+  scanning = ref(false)
+const directoryRows = computed(() => {
+  const { sites, directories } = info.value
+  const rows = new Map()
+  for (const root of [
+    ...approved.value,
+    ...(directories?.rejected || []),
+    ...catalog.value.map((s) => s.root),
+  ]) {
+    if (rows.has(root)) continue
+    const used = sites.find((s) => s.root === root)
+    const names = catalog.value.filter((s) => s.root === root).map((s) => s.domain)
+    const locked = !!used || JSON.parse(original.value).sites.some((s) => s.root === root)
+    const status = used
+      ? '使用中'
+      : locked
+        ? '待解除'
+        : approved.value.includes(root)
+          ? '已批准'
+          : directories?.rejected.includes(root)
+            ? '已拒绝'
+            : '待批准'
+    rows.set(root, { root, status, locked, names: used ? [used.domain] : names })
+  }
+  return [...rows.values()].sort(
+    (a, b) => Number(b.status === '待批准') - Number(a.status === '待批准'),
+  )
+})
+async function scanDirectories() {
+  if (!info.value?.directories || scanning.value) return
+  scanning.value = true
+  scanError.value = ''
+  catalog.value = []
+  try {
+    const { data } = await api.get('/management/directories')
+    catalog.value = data.sites
+    if (data.skipped) scanError.value = '有 ' + data.skipped + ' 个站点无法读取，已跳过。'
+  } catch {
+    scanError.value = '站点列表读取失败，请检查插件的站点和配置读取权限。'
+  } finally {
+    scanning.value = false
+  }
+}
+function selectTab(i) {
+  tab.value = i
+  if (i === 2) scanDirectories()
+}
+function decide(root, decision) {
+  const rules = info.value.directories
+  rules.approved = rules.approved.filter((x) => x !== root)
+  rules.rejected = rules.rejected.filter((x) => x !== root)
+  if (decision) rules[decision].push(root)
+  error.value = ''
+}
+function approveAndAdd(root) {
+  show('sites', -1, root)
+}
 const options = computed(() => {
   const e = edit.value
   return e?.kind === 'users' ? candidates(e.accounts, info.value.users, e.index, e.search) : []
@@ -46,14 +111,19 @@ async function refreshSites() {
   draft.failed = false
   invalid.value = ''
   try {
-    const { data } = await api.get('/management/sites')
+    const { data } = await api.get(
+      info.value.directories ? '/management/directories' : '/management/sites',
+    )
     if (!Array.isArray(data?.sites)) throw Error()
-    draft.choices = data.sites
+    draft.choices = data.sites.filter((s) =>
+      draft.approving ? s.root === draft.approving : approved.value.includes(s.root),
+    )
     draft.skipped = data.skipped
     const previous = info.value.sites[draft.index]
     draft.choice = draft.choices.find(
       (s) => s.domain === previous?.domain && s.root === previous.root,
     )
+    if (draft.approving && siteOptions.value.length === 1) draft.choice = siteOptions.value[0]
   } catch {
     draft.failed = true
   } finally {
@@ -90,6 +160,7 @@ async function load(note = '') {
     if (!data?.policy || !Array.isArray(data.users)) throw Error('授权配置不可用')
     info.value = data
     original.value = value()
+    if (tab.value === 2) await scanDirectories()
   } catch (e) {
     info.value = null
     error.value = failure(e)
@@ -104,7 +175,7 @@ function discard() {
 function back() {
   if (discard()) emit('back')
 }
-function show(kind, index = -1) {
+function show(kind, index = -1, approving = '') {
   const row = index < 0 ? {} : info.value[kind][index]
   edit.value =
     kind === 'users'
@@ -120,6 +191,7 @@ function show(kind, index = -1) {
           kind,
           index,
           choices: [],
+          approving,
           search: '',
           members: info.value.users
             .filter((u) => owner(u) || u.sites.includes(row.domain))
@@ -145,6 +217,7 @@ function apply() {
   } else {
     if (!selectedSite.value) return fail('请选择站点和网站根目录')
     const { domain, root } = selectedSite.value
+    if (edit.value.approving) decide(root, 'approved')
     const old = sites[index]?.domain
     for (const u of users) {
       const include = owner(u) || edit.value.members.includes(u.user_id)
@@ -190,8 +263,8 @@ async function save(change) {
     return
   }
   const label = change
-    ? '恢复到 ' + time(change.at) + ' 变更前的全部授权和站点配置？网站内容不会变化。'
-    : '确认保存？勾选的账号可对相应站点读写文件、发布、恢复及删除备份。'
+    ? '恢复到 ' + time(change.at) + ' 变更前的目录白名单、账号和站点配置？网站内容不会变化。'
+    : '确认保存授权和目录白名单？勾选的账号可对相应站点读写文件、发布、恢复及删除备份。'
   if (!window.confirm(label + ' 当前配置会自动备份。')) return
   const body = {
     revision: info.value.revision,
@@ -237,7 +310,7 @@ async function save(change) {
         v-for="(name, i) in tabs"
         :key="name"
         :class="{ selected: tab === i }"
-        @click="tab = i"
+        @click="selectTab(i)"
       >
         {{ name }}
       </button>
@@ -295,7 +368,7 @@ async function save(change) {
           <button class="primary" @click="show('sites')">＋ 添加站点</button>
         </div>
         <p v-if="!hasFreeRoot">
-          所有已批准的目录都在使用中。新增目录需先由服务器管理员加入允许列表。
+          所有已批准的目录都在使用中。<button @click="selectTab(2)">查看目录白名单</button>
         </p>
         <div class="wf-table">
           <table>
@@ -329,8 +402,63 @@ async function save(change) {
           </table>
         </div>
       </div>
+      <div v-else-if="tab === 2">
+        <div class="wf-access-line">
+          <p v-if="info.directories">
+            审批范围 <code>{{ info.directory_base }}</code>
+          </p>
+          <p v-else>服务器未启用在线目录审批。以下为固定白名单。</p>
+          <button v-if="info.directories" :disabled="scanning" @click="scanDirectories">
+            {{ scanning ? '正在读取…' : '刷新站点' }}
+          </button>
+        </div>
+        <p v-if="info.directories">
+          只列出范围内的静态网站目录。使用中的目录需要先解除站点映射并保存。移除不会删除文件或备份。
+        </p>
+        <aside v-if="scanError" class="bad" role="alert">{{ scanError }}</aside>
+        <div class="wf-table">
+          <table class="wf-roots">
+            <thead>
+              <tr>
+                <th>网站根目录与域名</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in directoryRows" :key="row.root">
+                <td>
+                  <code>{{ row.root }}</code>
+                  <div class="wf-domain">{{ row.names.join('、') }}</div>
+                </td>
+                <td>
+                  <span class="wf-role" :class="{ pending: row.status === '待批准' }">{{
+                    row.status
+                  }}</span>
+                </td>
+                <td>
+                  <div class="wf-actions">
+                    <button v-if="row.locked" @click="selectTab(1)">查看站点</button>
+                    <template v-else-if="info.directories">
+                      <template v-if="row.status === '待批准'">
+                        <button @click="approveAndAdd(row.root)">批准并添加</button>
+                        <button @click="decide(row.root, 'approved')">仅批准</button>
+                        <button class="danger" @click="decide(row.root, 'rejected')">拒绝</button>
+                      </template>
+                      <button v-else-if="row.status === '已拒绝'" @click="decide(row.root)">
+                        撤销拒绝
+                      </button>
+                      <button v-else class="danger" @click="decide(row.root)">移除</button>
+                    </template>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
       <div v-else>
-        <p>最近 30 次变更。恢复会还原该次变更前的账号与站点授权，并另存当前配置。</p>
+        <p>最近 30 次变更。恢复会还原该次变更前的目录白名单、账号与站点授权，并另存当前配置。</p>
         <div v-if="!info.history.length" class="wf-empty">暂时没有变更记录</div>
         <article v-for="c in info.history" :key="c.id">
           <div class="wf-access-line">
@@ -415,6 +543,9 @@ async function save(change) {
           <p v-if="edit.index >= 0">
             正在编辑 {{ info.sites[edit.index].domain }}。请核对新目录及保留的管理员。
           </p>
+          <p v-else-if="edit.approving">
+            核对域名和目录后勾选管理员。点击「保存更改」时会同时批准目录并添加站点。
+          </p>
           <p v-else>仅显示已启用、目录已获批准且尚未添加的静态站点。</p>
           <div class="wf-access-line">
             <b>Nginx UI 站点</b>
@@ -460,7 +591,7 @@ async function save(change) {
                 edit.search.trim()
                   ? '没有匹配的站点'
                   : !hasFreeRoot && edit.index < 0
-                    ? '所有已批准的目录都在使用中。新增目录需由服务器管理员先加入白名单。'
+                    ? '暂无可用目录，请前往「目录白名单」查看。'
                     : '暂无可选站点。请检查站点是否启用、静态根目录是否明确、已获批准且未被占用。'
               }}
             </p>

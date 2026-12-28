@@ -1,6 +1,10 @@
-# 网站文件管理 v1.1.9 · 安装指南
+# 网站文件管理 v1.1.10 · 安装指南
 
 适配 **Nginx UI 3.4.0** 和 **Windows x64、Linux x86_64（含 WSL2 Ubuntu 24.04）**。面板和网站文件应在同一系统内。安装包包含两个平台的程序，由宿主自动选择。仅在 Ubuntu 24.04 WSL2 验证了 Linux 版，建议使用 Linux 原生文件系统。不提供 ARM64 版本。
+
+### v1.1.10 更新
+
+超级管理员可在「授权管理 → 目录白名单」批准、拒绝或移除目录，也可以同时添加站点和分配管理员。需先由服务器管理员指定审批范围。原有安装默认沿用固定白名单，插件权限不变。
 
 ### v1.1.9 更新
 
@@ -41,14 +45,14 @@
 
 ### 1. 下载并核对
 
-- [签名插件包 io.github.256051.website-files-1.1.9.tar.gz](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.9/io.github.256051.website-files-1.1.9.tar.gz) · 直接上传该文件，保持压缩格式。GitHub 自动生成的 Source code 仅供阅读和自行编译。
-- [发布公钥](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.9/website-files-primary.pub) · 首次安装时用来验证发布者，主密钥 ID 为 `CF61875F610B444C`。
-- [安装包独立校验文件](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.9/io.github.256051.website-files-1.1.9.tar.gz.sha256) · 在 Linux 将它和安装包放在同一目录，运行 `sha256sum -c io.github.256051.website-files-1.1.9.tar.gz.sha256`。
-- [SHA-256 校验清单](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.9/SHA256SUMS.txt) · 下载后用 PowerShell 的 `Get-FileHash .\io.github.256051.website-files-1.1.9.tar.gz -Algorithm SHA256` 或 Ubuntu 的 `sha256sum io.github.256051.website-files-1.1.9.tar.gz` 比对。摘要不一致时请停止安装。
+- [签名插件包 io.github.256051.website-files-1.1.10.tar.gz](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.10/io.github.256051.website-files-1.1.10.tar.gz) · 直接上传该文件，保持压缩格式。GitHub 自动生成的 Source code 仅供阅读和自行编译。
+- [发布公钥](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.10/website-files-primary.pub) · 首次安装时用来验证发布者，主密钥 ID 为 `CF61875F610B444C`。
+- [安装包独立校验文件](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.10/io.github.256051.website-files-1.1.10.tar.gz.sha256) · 在 Linux 将它和安装包放在同一目录，运行 `sha256sum -c io.github.256051.website-files-1.1.10.tar.gz.sha256`。
+- [SHA-256 校验清单](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.10/SHA256SUMS.txt) · 下载后用 PowerShell 的 `Get-FileHash .\io.github.256051.website-files-1.1.10.tar.gz -Algorithm SHA256` 或 Ubuntu 的 `sha256sum io.github.256051.website-files-1.1.10.tar.gz` 比对。摘要不一致时请停止安装。
 
 ### 2. 信任发布者
 
-这是社区插件，使用 Nginx UI 的包签名机制。原生程序以面板服务账号运行。请先审阅[对应版本源码](https://github.com/256051/nginx-ui-website-files/tree/v1.1.9)，确认信任该发布者再添加公钥。信任范围包括此密钥签发的其他插件。
+这是社区插件，使用 Nginx UI 的包签名机制。原生程序以面板服务账号运行。请先审阅[对应版本源码](https://github.com/256051/nginx-ui-website-files/tree/v1.1.10)，确认信任该发布者再添加公钥。信任范围包括此密钥签发的其他插件。
 
 备份面板实际使用的 `app.ini`。在已有的 `[plugin]` 节合并以下设置，保留已有的其他可信公钥。已添加相同公钥的用户无需重复添加。
 
@@ -61,11 +65,11 @@ DeveloperMode = false
 TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX WebsiteFiles
 ```
 
-保存后只需重启 **Nginx UI 管理服务**。进入 **系统 → 插件 → 从文件安装**，选中下载的 `.tar.gz`。核对插件 ID `io.github.256051.website-files`、版本 v1.1.9 和签名，确认后安装。签名无法验证时请检查公钥和实际生效的配置文件，不要打开开发模式跳过检查。
+保存后只需重启 **Nginx UI 管理服务**。进入 **系统 → 插件 → 从文件安装**，选中下载的 `.tar.gz`。核对插件 ID `io.github.256051.website-files`、版本 v1.1.10 和签名，确认后安装。签名无法验证时请检查公钥和实际生效的配置文件，不要打开开发模式跳过检查。
 
 ### 3. 配置管理员和静态网站
 
-下载配置示例（[Windows](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.9/sites.example.json) / [Ubuntu](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.9/sites.linux.example.json)），按实际环境修改后另存为 UTF-8 编码的 **sites.json**。放入插件数据目录。默认位置如下，若设置了插件 Dir，则用该目录替换前面的 plugins 路径。
+下载配置示例（[Windows](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.10/sites.example.json) / [Ubuntu](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.10/sites.linux.example.json)），按实际环境修改后另存为 UTF-8 编码的 **sites.json**。放入插件数据目录。默认位置如下，若设置了插件 Dir，则用该目录替换前面的 plugins 路径。
 
 ```text
 <app.ini 所在目录>/plugins/.data/io.github.256051.website-files/sites.json
@@ -113,8 +117,16 @@ TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX Web
 - 该文件只能在服务器端设置。缺少文件时保持原来的文件管理功能，不会自动提权。配置不匹配时拒绝加载。手动改动任一配置文件后，停用再启用插件。请限制数据目录的系统权限，并保护面板会话。
 - 超级管理员打开「网站管理 → 文件管理 → 授权管理」。点击「添加管理员」，搜索并选择现有面板管理员，勾选站点并点「确定」，再点击「保存更改」。已授权、停用和只读账号不出现在新增列表中。若列表为空，请先在面板中创建或启用管理员，然后刷新列表。普通站点管理员不能读取授权配置、改动授权或恢复配置。
 - 「站点管理 → 添加站点」可搜索站点、域名或目录。选择明确的域名和目录组合，再勾选管理员，点击「确定 → 保存更改」。默认仅授权超级管理员。编辑时请核对保留的授权。移除映射不会删除网站或备份。每个账号至少保留一个站点，否则请移除该账号。
-- 识别独立 server 块内的字面域名、绝对 root 和 location / 的覆盖目录。跳转、纯代理、通配符、动态路径和依赖 include 的复杂配置可能没有候选项。同一域名或目录不能重复添加。仅列出服务器白名单内的目录，新增目录仍须服务器管理员批准。保存新增或变更的映射时重新核对。未变更的映射和历史恢复沿用原白名单与文件系统校验。选择站点不会更改 Nginx 配置、DNS 或白名单。
+- 识别独立 server 块内的字面域名、绝对 root 和 location / 的覆盖目录。跳转、纯代理、通配符、动态路径和依赖 include 的复杂配置可能没有候选项。同一域名或目录不能重复添加。仅列出服务器白名单内的目录，启用在线审批后可在「目录白名单」批准新目录。保存新增或变更的映射时重新核对。未变更的映射和历史恢复沿用原白名单与文件系统校验。选择站点不会更改 Nginx 配置、DNS 或白名单。
 - 界面保存立即生效，其他已打开的页面刷新后更新列表。保存前会检查配置版本并备份，正在分片上传时需稍后再试。「变更与恢复」展示最近 30 次变更、账号、时间和差异。恢复将覆盖当前授权配置，并为当前版本创建新备份。配置记录保存在私有数据目录 access-history，独立于每个站点的内容备份。
+
+### 目录白名单（v1.1.10 起，可选）
+
+1. 首次启用时，在插件私有数据目录的 `management.json` 旁创建 `directory-policy.json`，只包含 `{"base":"D:/Web/sites"}` 或 `{"base":"/srv/sites"}`。使用真实、独立、已经存在的静态网站父目录，不加末尾斜杠。停用再启用插件以加载。未配置时只能查看原固定白名单。
+2. 目录结构为 `<base>/<站点目录>/<公开目录>`，如 `D:/Web/sites/shop/public`。所有初始白名单目录也须满足此规则。每个站点使用独立的父目录，备份保存在公开目录同级的 `.website-files`。不得将面板、系统文件、私钥、备份或其他非公开数据放入审批范围。系统 ACL 仍由服务器管理，插件不会为目录提权。
+3. 超级管理员进入「网站管理 → 文件管理 → 授权管理 → 目录白名单」。仅从已启用的 Nginx UI 静态站点识别候选项，不能手填路径。使用「批准并添加」选择域名并勾选管理员，或「仅批准」后再添加。拒绝后可撤销拒绝。点击「保存更改」后生效。
+4. 使用中的目录需先到「站点管理」移除映射并保存，才能移除目录。移除白名单不删除文件和备份。新批准和恢复的目录将重新核对站点来源、范围及路径，不跟随符号链接或 Windows 重解析点。已停用或不再符合要求的目录可能无法恢复。
+5. 超级管理员身份、初始白名单和审批范围由服务器指定，界面不能修改这两份策略文件。在线决策与站点授权共同保存在 `sites.json`，按同一版本备份与恢复。「变更与恢复」中的旧版快照使用当时的站点授权及服务器初始白名单。降级到旧插件前，请还原升级前的配套数据备份，旧版本无法识别新增的 directories 字段。
 - 首次界面保存会将旧单账号格式转换为 users 列表。升级前另存原配置及备份。如需回退请恢复与原版本匹配的配置。
 
 ### 4. 验收
@@ -123,4 +135,4 @@ TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX Web
 
 在线修改即时生效。整站发布和恢复会清理目标版本中不存在的文件，操作前会自动备份。请保留独立的异地备份。若提示 403，请核对登录用户及 ID。若提示 503，请核对数据目录、JSON 格式和每个站点的路径与权限。
 
-[版本源码与许可证](https://github.com/256051/nginx-ui-website-files/tree/v1.1.9) · [反馈问题](https://github.com/256051/nginx-ui-website-files/issues)
+[版本源码与许可证](https://github.com/256051/nginx-ui-website-files/tree/v1.1.10) · [反馈问题](https://github.com/256051/nginx-ui-website-files/issues)

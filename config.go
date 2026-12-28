@@ -22,10 +22,11 @@ type siteConfig struct {
 }
 
 type configuration struct {
-	UserID   string          `json:"user_id,omitempty"`
-	Username string          `json:"username,omitempty"`
-	Users    []administrator `json:"users,omitempty"`
-	Sites    []siteConfig    `json:"sites"`
+	Directories *directoryRules `json:"directories,omitempty"`
+	UserID      string          `json:"user_id,omitempty"`
+	Username    string          `json:"username,omitempty"`
+	Users       []administrator `json:"users,omitempty"`
+	Sites       []siteConfig    `json:"sites"`
 }
 
 // The old format grants its single account all configured sites. In the new
@@ -105,7 +106,7 @@ func parseSites(data string, b []byte) *handler {
 	var fields map[string]json.RawMessage
 	require(json.Unmarshal(b, &fields))
 	for k := range fields {
-		check(k == "user_id" || k == "username" || k == "sites" || k == "users", configError)
+		check(k == "user_id" || k == "username" || k == "sites" || k == "users" || k == "directories", configError)
 	}
 	_, multi := fields["users"]
 	check(!multi || (fields["user_id"] == nil && fields["username"] == nil), configError)
@@ -126,12 +127,7 @@ func parseSites(data string, b []byte) *handler {
 		for _, s := range h.sites {
 			check(!overlaps(base, s.base), configError)
 		}
-		for p := root; filepath.Dir(p) != p; p = filepath.Dir(p) {
-			info, e := os.Lstat(p)
-			require(e)
-			trusted(info)
-			check(info.IsDir(), configError)
-		}
+		verifyDirectory(root)
 		h.sites[d] = website{base, filepath.Base(root)}
 		domains = append(domains, d)
 	}

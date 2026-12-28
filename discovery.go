@@ -26,9 +26,13 @@ type siteChoices struct {
 	Skipped int          `json:"skipped"`
 }
 
-// Read only paths returned by the host. No caller-supplied config path,
-// include expansion, config contents or unapproved roots cross the HTTP API.
 func (h *handler) discover(parent context.Context) *siteChoices {
+	return h.discoverSites(parent, false)
+}
+
+// Read only paths returned by the host. Only the owner-only directory
+// picker may include pending roots, always inside the server's fixed scope.
+func (h *handler) discoverSites(parent context.Context, pending bool) *siteChoices {
 	const unavailable issue = "无法读取面板站点，请检查 sites.read 和 nginx.config.read 权限后重试"
 	host := h.catalog
 	if host == nil {
@@ -64,6 +68,9 @@ func (h *handler) discover(parent context.Context) *siteChoices {
 		pairs := staticMappings(raw)
 		for _, pair := range pairs {
 			root, ok := approved[pair.Root]
+			if !ok && pending && h.policy.eligible(pair.Root) {
+				root, ok = pair.Root, true
+			}
 			if !ok {
 				continue
 			}
