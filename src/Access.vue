@@ -26,6 +26,40 @@ const options = computed(() => {
   return e?.kind === 'users' ? candidates(e.accounts, info.value.users, e.index, e.search) : []
 })
 const selection = computed(() => options.value.find((a) => a.user_id === edit.value.user_id))
+const siteOptions = computed(() => {
+  const e = edit.value
+  if (e?.kind !== 'sites') return []
+  const term = e.search.trim().toLowerCase()
+  return e.choices.filter(
+    (s) =>
+      !info.value.sites.some(
+        (other, i) => i !== e.index && (other.root === s.root || other.domain === s.domain),
+      ) && [s.name, s.domain, s.root].some((text) => text.toLowerCase().includes(term)),
+  )
+})
+const selectedSite = computed(() => siteOptions.value.find((s) => s === edit.value.choice))
+async function refreshSites() {
+  const draft = edit.value
+  draft.loading = true
+  draft.choices = []
+  draft.choice = null
+  draft.failed = false
+  invalid.value = ''
+  try {
+    const { data } = await api.get('/management/sites')
+    if (!Array.isArray(data?.sites)) throw Error()
+    draft.choices = data.sites
+    draft.skipped = data.skipped
+    const previous = info.value.sites[draft.index]
+    draft.choice = draft.choices.find(
+      (s) => s.domain === previous?.domain && s.root === previous.root,
+    )
+  } catch {
+    draft.failed = true
+  } finally {
+    draft.loading = false
+  }
+}
 const unavailable = '读取用户列表失败，请检查面板登录状态及 core_api 权限后重试。'
 async function refreshAccounts() {
   const draft = edit.value
@@ -82,10 +116,19 @@ function show(kind, index = -1) {
           accounts: [],
           search: '',
         }
-      : { kind, index, ...row }
+      : {
+          kind,
+          index,
+          choices: [],
+          search: '',
+          members: info.value.users
+            .filter((u) => owner(u) || u.sites.includes(row.domain))
+            .map((u) => u.user_id),
+        }
   invalid.value = ''
   dialog.value.showModal()
   if (kind === 'users') refreshAccounts()
+  else refreshSites()
 }
 function apply() {
   const { kind, index } = edit.value
@@ -100,24 +143,18 @@ function apply() {
     if (index < 0) users.push(row)
     else users[index] = row
   } else {
-    const { domain, root } = edit.value
-    if (
-      !domain ||
-      domain.length > 253 ||
-      !domain.includes('.') ||
-      domain.split('.').some((x) => !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(x))
-    )
-      return fail('请输入小写域名，不含协议、路径或端口')
-    if (!root || sites.some((s, i) => i !== index && (s.domain === domain || s.root === root)))
-      return fail('请选择允许的目录，域名和目录不能重复')
-    if (index < 0) {
-      sites.push({ domain, root })
-      users.find(owner).sites.push(domain)
-    } else {
-      const old = sites[index].domain
-      for (const u of users) u.sites = u.sites.map((d) => (d === old ? domain : d))
-      sites[index] = { domain, root }
+    if (!selectedSite.value) return fail('请选择站点和网站根目录')
+    const { domain, root } = selectedSite.value
+    const old = sites[index]?.domain
+    for (const u of users) {
+      const include = owner(u) || edit.value.members.includes(u.user_id)
+      if (u.sites.includes(old)) {
+        u.sites = include
+          ? u.sites.map((d) => (d === old ? domain : d))
+          : u.sites.filter((d) => d !== old)
+      } else if (include) u.sites.push(domain)
     }
+    sites[index < 0 ? sites.length : index] = { domain, root }
   }
   notice.value = error.value = ''
   dialog.value.close()
@@ -255,9 +292,7 @@ async function save(change) {
       <div v-else-if="tab === 1">
         <div class="wf-access-line">
           <p>从服务器批准的目录中选择。修改映射只影响文件管理，不改动 Nginx 配置或网站文件。</p>
-          <button class="primary" :disabled="!hasFreeRoot" @click="show('sites')">
-            ＋ 添加站点
-          </button>
+          <button class="primary" @click="show('sites')">＋ 添加站点</button>
         </div>
         <p v-if="!hasFreeRoot">
           所有已批准的目录都在使用中。新增目录需先由服务器管理员加入允许列表。
@@ -377,39 +412,81 @@ async function save(change) {
           </template>
         </template>
         <template v-else>
-          <label
-            >域名<input
-              v-model.trim="edit.domain"
-              required
-              placeholder="www.example.com"
-              autocomplete="off"
-          /></label>
-          <label
-            >网站根目录<select v-model="edit.root" required>
-              <option
-                v-for="root in info.policy.allowed_roots"
-                :key="root"
-                :value="root"
-                :disabled="info.sites.some((s, i) => i !== edit.index && s.root === root)"
-              >
-                {{ root }}
-              </option>
-            </select></label
-          >
-          <p>
-            仅可选择已批准且未占用的目录。{{
-              edit.index >= 0
-                ? '原站点授权会跟随新映射，请检查管理员列表。'
-                : '新站点默认只授权给超级管理员。'
-            }}
+          <p v-if="edit.index >= 0">
+            正在编辑 {{ info.sites[edit.index].domain }}。请核对新目录及保留的管理员。
           </p>
+          <p v-else>仅显示已启用、目录已获批准且尚未添加的静态站点。</p>
+          <div class="wf-access-line">
+            <b>Nginx UI 站点</b>
+            <button type="button" :disabled="edit.loading" @click="refreshSites">刷新列表</button>
+          </div>
+          <p v-if="edit.loading" role="status">正在识别域名和网站根目录…</p>
+          <aside v-else-if="edit.failed" class="bad" role="alert">
+            读取失败，请检查面板站点和插件的站点及配置读取权限。
+          </aside>
+          <template v-else>
+            <p v-if="edit.skipped" role="status">
+              有 {{ edit.skipped }} 个站点配置无法读取，已跳过。
+            </p>
+            <input
+              v-if="edit.choices.length"
+              v-model="edit.search"
+              placeholder="搜索站点、域名或目录"
+              aria-label="搜索站点、域名或目录"
+              autocomplete="off"
+              @input="edit.choice = null"
+            />
+            <div
+              v-if="siteOptions.length"
+              class="wf-choices"
+              role="radiogroup"
+              aria-label="站点及根目录"
+            >
+              <label
+                v-for="s in siteOptions"
+                :key="s.domain + '|' + s.root"
+                :class="{ chosen: edit.choice === s }"
+              >
+                <input type="radio" name="wf-site" v-model="edit.choice" :value="s" />
+                <span
+                  ><b>{{ s.domain }}</b
+                  ><small v-if="s.name !== s.domain"> · {{ s.name }}</small
+                  ><code>{{ s.root }}</code></span
+                >
+              </label>
+            </div>
+            <p v-else role="status">
+              {{
+                edit.search.trim()
+                  ? '没有匹配的站点'
+                  : !hasFreeRoot && edit.index < 0
+                    ? '所有已批准的目录都在使用中。新增目录需由服务器管理员先加入白名单。'
+                    : '暂无可选站点。请检查站点是否启用、静态根目录是否明确、已获批准且未被占用。'
+              }}
+            </p>
+            <template v-if="selectedSite">
+              <b>授权管理员</b>
+              <div class="wf-choices">
+                <label v-for="u in info.users" :key="u.user_id">
+                  <input
+                    type="checkbox"
+                    v-model="edit.members"
+                    :value="u.user_id"
+                    :disabled="owner(u)"
+                  />
+                  <span>{{ u.username }}</span
+                  ><small v-if="owner(u)">超级管理员</small>
+                </label>
+              </div>
+            </template>
+          </template>
         </template>
         <aside class="bad" v-if="invalid" role="alert">{{ invalid }}</aside>
         <div class="wf-end">
           <button type="button" @click="dialog.close()">取消</button
           ><button
             class="primary"
-            :disabled="edit.kind === 'users' && (!selection || !edit.sites.length)"
+            :disabled="edit.kind === 'users' ? !selection || !edit.sites.length : !selectedSite"
           >
             确定
           </button>

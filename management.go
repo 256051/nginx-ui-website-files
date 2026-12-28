@@ -161,12 +161,17 @@ func (h *handler) manage(w http.ResponseWriter, r *http.Request, a identity) {
 		http.Error(w, "仅限超级管理员", http.StatusForbidden)
 		return
 	}
-	check(r.URL.Path == "/management", invalid)
+	picker := r.URL.Path == "/management/sites" && r.Method == http.MethodGet
+	check(r.URL.Path == "/management" || picker, invalid)
 	dir, err := os.OpenRoot(h.data)
 	require(err)
 	defer dir.Close()
 	old := readPrivate(dir, "sites.json", 65536)
 	check(fingerprint(old) == h.revision && fingerprint(readPrivate(dir, "management.json", 65536)) == h.policy.revision, stale)
+	if picker {
+		send(w, h.discover(r.Context()))
+		return
+	}
 	names := historyNames(dir)
 	if r.Method == http.MethodGet {
 		history := []change{}
@@ -195,6 +200,16 @@ func (h *handler) manage(w http.ResponseWriter, r *http.Request, a identity) {
 		check(len(input.Users) > 0 && len(input.Sites) > 0, configError)
 		for _, s := range input.Sites {
 			check(slices.Contains(h.policy.Roots, s.Root), deniedPolicy)
+		}
+		var choices *siteChoices
+		for _, s := range input.Sites {
+			if slices.Contains(h.config.Sites, s) {
+				continue
+			}
+			if choices == nil {
+				choices = h.discover(r.Context())
+			}
+			check(slices.ContainsFunc(choices.Sites, func(c siteChoice) bool { return c.siteConfig == s }), "站点未启用、配置已变更或目录未获批准，请刷新站点列表")
 		}
 		raw, err = json.Marshal(configuration{Users: input.Users, Sites: input.Sites})
 		require(err)

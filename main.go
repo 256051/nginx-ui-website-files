@@ -23,6 +23,7 @@ import (
 type website struct{ base, release string }
 type identity struct{ id, name string }
 type handler struct {
+	catalog        siteReader
 	data, revision string
 	config         configuration
 	policy         *managementPolicy

@@ -70,7 +70,7 @@ test('deny incomplete or unavailable lists, including a repeated page', async ()
   )
 })
 
-test('request only the core_api permission', () => {
+test('only request the user and site picker permissions', () => {
   const manifest = JSON.parse(readFileSync(new URL('../plugin.json', import.meta.url)))
-  assert.deepEqual(manifest.permissions, ['core_api'])
+  assert.deepEqual(manifest.permissions, ['core_api', 'sites.read', 'nginx.config.read'])
 })

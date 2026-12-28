@@ -67,8 +67,19 @@ func TestManagement(t *testing.T) {
 	call(a, "GET", "/management", nil, false, 403)
 	require(os.WriteFile(policyFile, encode(policy), 0600))
 	h = configuredHandler(data)
+	catalog := newTestCatalog(roots[2])
+	h.catalog = catalog
 	lookup(a, true)
 	lookup(b, false)
+	call(b, "GET", "/management/sites", nil, false, 403)
+	call(a, "POST", "/management/sites", nil, true, 400)
+	if catalog.calls != 0 {
+		t.Fatal("unexpected config read")
+	}
+	picker := call(a, "GET", "/management/sites", nil, false, 200)
+	if !bytes.Contains(picker, []byte("new.example.com")) || bytes.Contains(picker, []byte("SECRET")) {
+		t.Fatalf("picker %s", picker)
+	}
 	initialRev := h.revision
 	edit := editRequest{Revision: initialRev, Users: []administrator{a, b}, Sites: sites[:2]}
 	save := func(req editRequest, code int) { t.Helper(); call(a, "POST", "/management", req, true, code) }
@@ -113,6 +124,15 @@ func TestManagement(t *testing.T) {
 	expand := a
 	expand.Sites = append(slices.Clone(domains), sites[2].Domain)
 	stranger.Sites = expand.Sites[2:]
+	h.catalog = catalog
+	changed := slices.Clone(sites)
+	changed[2].Domain = "forged.example.com"
+	forged := expand
+	forged.Sites = []string{domains[0], domains[1], changed[2].Domain}
+	save(editRequest{Revision: h.revision, Users: []administrator{forged}, Sites: changed}, 400)
+	catalog.enabled = false
+	save(editRequest{Revision: h.revision, Users: []administrator{expand, stranger}, Sites: sites}, 400)
+	catalog.enabled = true
 	save(editRequest{Revision: h.revision, Users: []administrator{expand, stranger}, Sites: sites}, 200)
 	lookup(stranger, false)
 	call(b, "GET", "/sites", nil, false, 403)
