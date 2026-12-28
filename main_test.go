@@ -33,7 +33,7 @@ func TestSites(t *testing.T) {
 	require(os.WriteFile(index, []byte("original"), 0644))
 	secret := filepath.Join(root, "outside")
 	require(os.WriteFile(secret, []byte("outside"), 0644))
-	h := handler{userID: "1", username: "admin", sites: map[string]website{"test": {root, "live"}}}
+	h := handler{allowed: map[identity][]string{{"1", "admin"}: {"test"}}, sites: map[string]website{"test": {root, "live"}}}
 	call := func(op, p, extra, body string, success bool) string {
 		t.Helper()
 		method := "POST"
@@ -107,7 +107,7 @@ func TestSites(t *testing.T) {
 	other.Header.Set(sdk.HeaderUser, "admin")
 	denied := httptest.NewRecorder()
 	h.serve(denied, other)
-	if denied.Code != 400 {
+	if denied.Code != 403 {
 		t.Fatal("unknown site")
 	}
 	call("mkdir", "abc", "&csrf", "", false)
@@ -203,7 +203,7 @@ func TestUploadStaysPrivate(t *testing.T) {
 	base := t.TempDir()
 	live := filepath.Join(base, "public")
 	require(os.Mkdir(live, 0755))
-	h := handler{userID: "42", username: "operator", sites: map[string]website{"test": {base, "public"}}}
+	h := handler{allowed: map[identity][]string{{"42", "operator"}: {"test"}}, sites: map[string]website{"test": {base, "public"}}}
 	seen := false
 	body := interruptedBody{func() {
 		seen = true

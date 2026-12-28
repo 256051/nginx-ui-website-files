@@ -20,7 +20,7 @@ func TestChunkedTransfer(t *testing.T) {
 	require(os.Mkdir(live, 0755))
 	index := filepath.Join(live, "index.html")
 	require(os.WriteFile(index, []byte("original"), 0644))
-	h := handler{userID: "1", username: "admin", sites: map[string]website{"test": {base, "live"}}}
+	h := handler{allowed: map[identity][]string{{"1", "admin"}: {"test"}, {"2", "second"}: {"test"}}, sites: map[string]website{"test": {base, "live"}}}
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
 	for _, item := range []struct {
@@ -35,11 +35,12 @@ func TestChunkedTransfer(t *testing.T) {
 	require(z.Close())
 	data := buf.Bytes()
 	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	actor := identity{"1", "admin"}
 	sendPart := func(op, id string, offset int, content []byte, status int) string {
 		t.Helper()
 		req := httptest.NewRequest("POST", fmt.Sprintf("/%s&site=test&offset=%d&total=%d", op, offset, len(data)), bytes.NewReader(content))
-		req.Header.Set(sdk.HeaderUserID, "1")
-		req.Header.Set(sdk.HeaderUser, "admin")
+		req.Header.Set(sdk.HeaderUserID, actor.id)
+		req.Header.Set(sdk.HeaderUser, actor.name)
 		req.Header.Set("X-Website-Files", "1")
 		req.Header.Set("X-Upload-ID", id)
 		req.Header.Set("X-Upload-SHA256", digest)
@@ -67,6 +68,10 @@ func TestChunkedTransfer(t *testing.T) {
 	sendPart("publish-part?confirm=wrong", "", 0, a, 400)
 	sendPart(publish, "", 0, a[:200], 400)
 	id := sendPart(publish, "", 0, a, 200)
+	actor = identity{"2", "second"}
+	sendPart(publish, id, partSize, b, 409)
+	sendPart(publish, "", 0, a, 409)
+	actor = identity{"1", "admin"}
 	sendPart(publish, id, 2*partSize, c, 400)
 	sendPart(upload, id, partSize, b, 400)
 	sendPart(publish, "wrong", partSize, b, 400)

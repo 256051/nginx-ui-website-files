@@ -16,6 +16,7 @@ import (
 const partSize = 4 << 20
 
 type transfer struct {
+	owner                identity
 	op, path, id, digest string
 	total, next          int64
 	store                *os.Root
@@ -34,7 +35,7 @@ func (t *transfer) close() {
 	t.store.Close()
 }
 
-func (h *handler) receivePart(w http.ResponseWriter, req *http.Request, parent *os.Root, op, p string) *transfer {
+func (h *handler) receivePart(w http.ResponseWriter, req *http.Request, parent *os.Root, op, p string, actor identity) *transfer {
 	q := req.URL.Query()
 	site := q.Get("site")
 	total, e := strconv.ParseInt(q.Get("total"), 10, 64)
@@ -46,6 +47,10 @@ func (h *handler) receivePart(w http.ResponseWriter, req *http.Request, parent *
 	check(e == nil && len(digest) == sha256.Size*2, invalid)
 	id := req.Header.Get("X-Upload-ID")
 	t := h.transfers[site]
+	if t != nil && t.owner != actor {
+		http.Error(w, "该站点有其他管理员正在上传，请稍后再试", http.StatusConflict)
+		return nil
+	}
 	if offset == 0 {
 		check(id == "", invalid)
 		if h.transfers == nil {
@@ -58,7 +63,7 @@ func (h *handler) receivePart(w http.ResponseWriter, req *http.Request, parent *
 			t.close()
 		}
 		makeDirPrivate(parent)
-		t = &transfer{op: op, path: p, id: rand.Text(), digest: digest, total: total, store: sub(parent, private)}
+		t = &transfer{owner: actor, op: op, path: p, id: rand.Text(), digest: digest, total: total, store: sub(parent, private)}
 		t.file, e = t.store.OpenFile(".transfer-"+t.id, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 		if e != nil {
 			t.close()

@@ -10,13 +10,51 @@ import (
 	"strings"
 )
 
+type administrator struct {
+	UserID   string   `json:"user_id"`
+	Username string   `json:"username"`
+	Sites    []string `json:"sites"`
+}
+
 type configuration struct {
-	UserID   string `json:"user_id"`
-	Username string `json:"username"`
+	UserID   string          `json:"user_id,omitempty"`
+	Username string          `json:"username,omitempty"`
+	Users    []administrator `json:"users,omitempty"`
 	Sites    []struct {
 		Domain string `json:"domain"`
 		Root   string `json:"root"`
 	} `json:"sites"`
+}
+
+// The old format grants its single account all configured sites. In the new
+// format every account must name its sites, including any sites added later.
+func (cfg configuration) permissions(domains []string, legacy bool) map[identity][]string {
+	if legacy {
+		cfg.Users = []administrator{{cfg.UserID, cfg.Username, domains}}
+	}
+	check(len(cfg.Users) > 0, configError)
+	allowed := make(map[identity][]string)
+	ids, names := map[string]bool{}, map[string]bool{}
+	for _, user := range cfg.Users {
+		id, name := user.UserID, user.Username
+		check(uid.MatchString(id) && name != "" && strings.TrimSpace(name) == name, configError)
+		check(!ids[id] && !names[name] && len(user.Sites) > 0, configError)
+		ids[id], names[name] = true, true
+		selected := map[string]bool{}
+		for _, d := range user.Sites {
+			check(!selected[d], configError)
+			selected[d] = true
+		}
+		key := identity{id, name}
+		for _, d := range domains {
+			if selected[d] {
+				allowed[key] = append(allowed[key], d)
+				delete(selected, d)
+			}
+		}
+		check(len(selected) == 0, configError)
+	}
+	return allowed
 }
 
 var label = regexp.MustCompile("^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$")
@@ -46,13 +84,23 @@ func configuredHandler(data string) (result *handler) {
 	b, e := io.ReadAll(io.LimitReader(f, 65537))
 	require(e)
 	check(len(b) <= 65536, configError)
-	dec := json.NewDecoder(bytes.NewReader(bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})))
+	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
+	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	var cfg configuration
 	require(dec.Decode(&cfg))
 	check(dec.Decode(new(any)) == io.EOF, configError)
-	check(uid.MatchString(cfg.UserID) && strings.TrimSpace(cfg.Username) != "" && len(cfg.Sites) > 0, configError)
-	h := &handler{userID: cfg.UserID, username: cfg.Username, sites: map[string]website{}}
+	// Explicit null/empty users must never fall back to a legacy grant.
+	var fields map[string]json.RawMessage
+	require(json.Unmarshal(b, &fields))
+	for k := range fields {
+		check(k == "user_id" || k == "username" || k == "sites" || k == "users", configError)
+	}
+	_, multi := fields["users"]
+	check(!multi || (fields["user_id"] == nil && fields["username"] == nil), configError)
+	check(len(cfg.Sites) > 0, configError)
+	h := &handler{sites: map[string]website{}}
+	var domains []string
 	for _, item := range cfg.Sites {
 		d := item.Domain
 		check(len(d) <= 253 && strings.Contains(d, "."), configError)
@@ -74,7 +122,8 @@ func configuredHandler(data string) (result *handler) {
 			check(info.IsDir(), configError)
 		}
 		h.sites[d] = website{base, filepath.Base(root)}
-		h.domains = append(h.domains, d)
+		domains = append(domains, d)
 	}
+	h.allowed = cfg.permissions(domains, !multi)
 	return h
 }

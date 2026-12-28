@@ -39,8 +39,8 @@ func TestLinuxFilesystem(t *testing.T) {
 	request := func(method, op string, success bool) string {
 		t.Helper()
 		r := httptest.NewRequest(method, "/"+op, nil)
-		r.Header.Set(sdk.HeaderUserID, c.UserID)
-		r.Header.Set(sdk.HeaderUser, c.Username)
+		r.Header.Set(sdk.HeaderUserID, c.Users[0].UserID)
+		r.Header.Set(sdk.HeaderUser, c.Users[0].Username)
 		r.Header.Set("X-Website-Files", "1")
 		w := httptest.NewRecorder()
 		h.serve(w, r)

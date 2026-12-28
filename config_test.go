@@ -16,7 +16,7 @@ func TestConfiguration(t *testing.T) {
 	data := filepath.Join(tmp, "data")
 	require(os.Mkdir(data, 0700))
 	name := filepath.Join(data, "sites.json")
-	file, e := os.ReadFile("sites.example.json")
+	file, e := os.ReadFile("testdata/legacy.json")
 	require(e)
 	body := strings.ReplaceAll(string(file), "D:/Sites", filepath.ToSlash(tmp))
 	for _, d := range []string{"www", "docs"} {
@@ -43,6 +43,8 @@ func TestConfiguration(t *testing.T) {
 		strings.Replace(body, "user_id", "wrong_field", 1),
 		strings.Replace(body, "web-editor", " ", 1),
 		strings.Replace(body, "42", "0", 1),
+		strings.Replace(body, "{", `{"users":null,`, 1),
+		strings.Replace(body, "{", `{"users":[],`, 1),
 		strings.Replace(body, "docs/public", "data", 1),
 		body + "{}",
 	} {
@@ -73,7 +75,7 @@ func TestConfiguration(t *testing.T) {
 			t.Fatal("cannot list allowed site")
 		}
 	}
-	if status, _ := query(h, "/list?site=unknown.example.com", "web-editor", "42"); status != 400 {
+	if status, _ := query(h, "/list?site=unknown.example.com", "web-editor", "42"); status != 403 {
 		t.Fatal("unexpected site")
 	}
 }

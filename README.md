@@ -6,18 +6,20 @@ A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64 and Linux
 
 ## 直接安装 · 无需编译
 
-**[下载 v1.1.4 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.4/io.github.256051.website-files-1.1.4.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
+**[下载 v1.1.5 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.5/io.github.256051.website-files-1.1.5.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
 
 1. 下载 `.tar.gz`，核对 SHA-256。不要上传 GitHub 自动生成的 Source code 压缩包。
 2. 按 [安装说明](INSTALL.md#2-信任发布者) 核对发布者公钥，合并面板配置并重启 Nginx UI 管理服务。
 3. 在 **系统 → 插件 → 从文件安装** 上传原始签名包。Windows 和 Linux 使用同一个文件。
 4. 参考 [Windows 示例](sites.example.json) 或 [Ubuntu 示例](sites.linux.example.json) 设置 `sites.json`，配置目录权限，再启用插件。刷新后从 **网站管理 → 文件管理** 进入。
 
-从 v1.0.0 至 v1.1.3 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
+从 v1.0.0 至 v1.1.4 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
+
+**多管理员与站点授权（v1.1.5）**　同一站点可授权给多位管理员，每个账号只看到被授权的站点。插件在服务端检查文件操作、目录下载、备份、发布和恢复权限。分片传输绑定发起账号，其他管理员无法接管或覆盖正在传输的分片。
 
 **大文件上传与 ZIP 发布（v1.1.4）**　超过 4 MiB 的文件和整站 ZIP 会按 4 MiB 分片传输，避免触发 Nginx UI 3.4.0 的 10 MiB 单次请求上限。插件核对完整长度和 SHA-256 后才写入网站或执行备份和发布。单文件上限仍为 128 MiB。
 
-升级后按 Ctrl+F5 强制刷新面板，通过 localhost、127.0.0.1 或 HTTPS 访问，以便浏览器进行校验。每个站点同时只保留一个分片传输，限时 4 分钟。传输中断后请重新选择文件，新传输会替换此前未完成的分片。
+升级后按 Ctrl+F5 强制刷新面板，通过 localhost、127.0.0.1 或 HTTPS 访问，以便浏览器进行校验。每个站点同时只保留一个分片传输，限时 4 分钟。传输中断后请重新选择文件，同一账号的新传输会替换此前未完成的分片。
 
 **Windows NTFS（v1.1.3）**　新文件和解压目录按目标父目录的规则继承访问权限。编辑、发布、还原时，替换同名文件会保留其现有 DACL。插件只在移入前设置暂存对象的访问权限，设置失败会中止该次写入。无需给 Nginx 开放备份目录。ZIP 不保存 NTFS 安全描述符，恢复已删除的文件会按新文件处理。升级不会追溯修复 v1.1.2 写入文件的权限，请单独核对受影响的文件。
 
@@ -80,7 +82,7 @@ try {
 }
 ```
 
-脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.4.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
+脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.5.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
 
 ## 2. 安装自行签名的包
 
@@ -103,8 +105,10 @@ try {
 
 ```json
 {
-  "user_id": "42",
-  "username": "web-editor",
+  "users": [
+    {"user_id": "42", "username": "web-editor", "sites": ["www.example.com", "docs.example.com"]},
+    {"user_id": "57", "username": "docs-editor", "sites": ["docs.example.com"]}
+  ],
   "sites": [
     {"domain": "www.example.com", "root": "D:/Sites/www/public"},
     {"domain": "docs.example.com", "root": "D:/Sites/docs/public"}
@@ -114,7 +118,10 @@ try {
 
 Ubuntu / WSL2 下 root 填写 Linux 绝对路径，如 `/srv/sites/www/public`。面板进程和站点文件均应位于同一个 Linux 环境内，使用本地文件系统。请事先创建 `/srv/sites/www/.website-files`，仅给运行面板的账号读写权限，建议目录模式 0700。Linux 区分大小写，入口文件应准确命名为 `index.html`。
 
-- 在面板用户管理里核对实际管理员 ID 和用户名，替换示例值。ID 写成字符串。只授权一个用户，两个字段都必须匹配，且菜单要求管理员权限。不要填写密码或令牌。
+- 示例中，web-editor 可管理两个站点，docs-editor 只可管理 docs.example.com。要让两人管理同样的站点，给两人填写相同的域名列表。每项授权包含该站点的读写、备份、删除、发布和恢复权限。
+- 在 Nginx UI 中核对账号的 ID 和用户名。ID 用字符串，用户名精确匹配。新建面板管理员不会自动获得文件管理权限。插件根据面板传入的身份核对授权，不自行查询角色。撤权时从配置移除对应账号或域名，并停用再启用插件。
+- 每个账号至少指定一个已配置的域名。禁止通配符、未知域名、重复 ID、重复用户名或同一账号重复授权同一站点。配置无效时所有账号均无法访问。
+- 旧版顶层 user_id 和 username 仍授予原账号全部已配置站点。迁移时先备份 sites.json，将原账号也写入 users，删除顶层的两个旧字段，保留顶层 sites 和原目录。两种格式不能混用。回退到旧版前恢复旧配置。
 - 域名填写小写 ASCII 域名，不带协议、端口或路径。中文域名使用 Punycode。访问官网按钮使用 HTTPS。
 - `root` 填写已存在的网站公开目录的本地绝对路径。使用正斜线，不加结尾斜线。各站点父目录不能相同或互相嵌套。不要使用链接、目录联接、隐藏路径、8.3 短文件名或带波浪号的路径。
 - 配置必须是 UTF-8 JSON，最长 64 KiB。缺失、配置无效或任一根目录不可用时，插件初始化会拒绝文件操作。每次插件进程启动时读取一次。
@@ -133,7 +140,7 @@ D:\Sites\
 
 ## Permissions
 
-**Authentication** — Nginx UI does not require a second factor for plugin HTTP endpoints. This plugin requires both the configured user ID and username. Requests with either identity header missing or empty, including service token requests, are rejected. GET requests are read-only. Directory downloads stream ZIP data directly to the response.
+**Authentication** — Nginx UI does not require a second factor for plugin HTTP endpoints. Each entry in users grants one exact ID and username access to its listed sites. The legacy single account retains access to all configured sites. Requests with either identity header missing or empty, including service token requests, are rejected. GET requests are read-only. Directory downloads stream ZIP data directly to the response.
 
 **二次验证提示**　Nginx UI 调用插件 HTTP 接口时不会再次要求二次验证（MFA）。请保护好已登录的面板会话。插件核对配置的用户 ID 和用户名，任一身份请求头为空或缺失都会拒绝访问，包括使用服务令牌的请求。所有 GET 请求只读，目录下载直接输出 ZIP 数据流。
 
@@ -179,7 +186,7 @@ All backups and staging must remain outside every Nginx document root and alias.
 
 - **没有菜单** — 核对面板版本、管理员权限、插件启用状态及前端资源，刷新面板。
 - **配置错误或 503** — 检查数据目录和 JSON，确认每个目录存在且服务账号可访问，重新启用插件。
-- **403** — 核对登录状态、面板用户 ID 与用户名。默认没有后备管理员。
+- **403** — 核对登录状态、面板用户 ID、用户名与授权域名。默认没有后备管理员。
 - **备份或发布失败** — 核对 NTFS 权限、磁盘、文件锁、隐藏文件、上传大小和代理超时。检查 ZIP 是否额外包了一层文件夹。
 - **卸载** — 停用插件，另存 sites.json 和站点备份，再从面板卸载。按需撤销专门增加的目录权限和发布公钥。网站及同级备份目录需自行维护。
 

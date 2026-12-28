@@ -21,12 +21,12 @@ import (
 )
 
 type website struct{ base, release string }
+type identity struct{ id, name string }
 type handler struct {
-	userID, username string
-	domains          []string
-	sites            map[string]website
-	mu               sync.Mutex
-	transfers        map[string]*transfer
+	allowed   map[identity][]string
+	sites     map[string]website
+	mu        sync.Mutex
+	transfers map[string]*transfer
 }
 
 const private = ".website-files"
@@ -216,18 +216,25 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, string(configError), 503)
 		return
 	}
-	if u.ID == "" || u.Name == "" || u.ID != h.userID || u.Name != h.username {
+	actor := identity{u.ID, u.Name}
+	domains := h.allowed[actor]
+	if u.ID == "" || u.Name == "" || len(domains) == 0 {
 		http.Error(w, "仅限站点管理员", 403)
 		return
 	}
 	defer report(w)
 	if req.URL.Path == "/sites" && req.Method == "GET" {
-		send(w, h.domains)
+		send(w, domains)
 		return
 	}
 	q := req.URL.Query()
-	site, ok := h.sites[q.Get("site")]
-	check(ok, invalid)
+	// Authorize before opening the site, backup store or any pending transfer.
+	domain := q.Get("site")
+	site, ok := h.sites[domain]
+	if len(q["site"]) != 1 || !ok || !slices.Contains(domains, domain) {
+		http.Error(w, "无权管理该站点", http.StatusForbidden)
+		return
+	}
 	op := strings.Trim(req.URL.Path, "/")
 	chunked := op == "publish-part" || op == "upload-part"
 	if chunked {
@@ -257,7 +264,7 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 		} else {
 			absent(r, p)
 		}
-		part := h.receivePart(w, req, parent, op, p)
+		part := h.receivePart(w, req, parent, op, p, actor)
 		if part == nil {
 			return
 		}
