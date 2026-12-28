@@ -52,6 +52,8 @@ func TestStaticMappings(t *testing.T) {
  server {
   server_name PLAIN.example.com. "alias.example.com" *.example.com _ 127.0.0.1 ~^foo;
   root "%[1]s/";
+  rewrite ^/news/old/?$ /news/new permanent;
+  rewrite ^/(about|products/[a-z0-9-]+|help(?:/[a-z0-9-]+)*)/?$ /$1/index.html last;
   add_header X-Text "abc; # } {";
   location /api { proxy_pass http://backend; }
   location = / {try_files /index.html =404;}
@@ -60,6 +62,10 @@ func TestStaticMappings(t *testing.T) {
  server { server_name two.example.com; root "%[1]s"; location ^~ / {root "%[2]s";} }
  server { server_name two.example.com; root "%[1]s"; }
  server { server_name www.example.com; root "%[1]s"; return 301 https://plain.example.com; }
+ server { server_name www.example.com; root "%[1]s"; rewrite ^/(.*)$ https://plain.example.com/$1 permanent; }
+ server { server_name www.example.com; root "%[1]s"; location / {rewrite ^/ https://plain.example.com permanent;} }
+ server { server_name www.example.com; root "%[1]s"; location = / {return 301 https://plain.example.com;} }
+ server { server_name www.example.com; root "%[1]s"; rewrite ^/(?!api) /app last; }
  server { server_name proxy.example.com; root "%[1]s"; location / { proxy_pass http://backend; } }
  server { server_name alias-only.example.com; location / { alias "%[1]s"; } }
  server { server_name no.example.com; root /srv/$host; }

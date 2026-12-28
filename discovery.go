@@ -5,6 +5,7 @@ import (
 	"net/netip"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -183,7 +184,17 @@ func (b *nginxBlock) staticRoot(inherited string) (string, bool) {
 	own := false
 	for _, d := range b.directives {
 		switch d[0] {
-		case "alias", "return", "rewrite", "include", "proxy_pass", "fastcgi_pass", "uwsgi_pass", "scgi_pass", "grpc_pass", "memcached_pass", "content_by_lua", "content_by_lua_file":
+		case "rewrite":
+			// Path-specific redirects and pretty URLs can coexist with a
+			// static home page. Skip ambiguous PCRE or rules affecting "/".
+			if len(d) < 3 || len(d[1]) > 4096 || !strings.HasPrefix(d[1], "^/") {
+				return "", false
+			}
+			re, err := regexp.Compile(d[1])
+			if err != nil || re.MatchString("/") {
+				return "", false
+			}
+		case "alias", "return", "include", "proxy_pass", "fastcgi_pass", "uwsgi_pass", "scgi_pass", "grpc_pass", "memcached_pass", "content_by_lua", "content_by_lua_file":
 			return "", false
 		case "root":
 			if own || len(d) != 2 {
@@ -216,16 +227,25 @@ func staticMappings(raw string) []siteConfig {
 			continue
 		}
 		root := base
+		var exact *nginxBlock
 		for _, loc := range server.children {
 			args := loc.head
 			if len(args) < 2 || args[0] != "location" {
 				continue
+			}
+			if len(args) == 3 && args[1] == "=" && args[2] == "/" {
+				exact = loc
 			}
 			if len(args) == 2 && args[1] == "/" || len(args) == 3 && args[1] == "^~" && args[2] == "/" {
 				root, ok = loc.staticRoot(base)
 				if !ok {
 					break
 				}
+			}
+		}
+		if exact != nil {
+			if home, static := exact.staticRoot(base); !static || strings.TrimRight(home, "/") != strings.TrimRight(root, "/") {
+				continue
 			}
 		}
 		root = strings.TrimRight(root, "/")
