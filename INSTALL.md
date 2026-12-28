@@ -1,6 +1,10 @@
-# 网站文件管理 v1.1.6 · 安装指南
+# 网站文件管理 v1.1.7 · 安装指南
 
 适配 **Nginx UI 3.4.0** 和 **Windows x64、Linux x86_64（含 WSL2 Ubuntu 24.04）**。面板和网站文件应在同一系统内。安装包包含两个平台的程序，由宿主自动选择。仅在 Ubuntu 24.04 WSL2 验证了 Linux 版，建议使用 Linux 原生文件系统。不提供 ARM64 版本。
+
+### v1.1.7 更新
+
+新增面板账号选择器。安装或升级时需批准 `core_api`。该权限覆盖面板 API，本版本仅通过它调用 `GET /api/users`，供超级管理员选择、刷新和保存前核对新绑定账号。只保留启用的管理员 ID 和用户名用于选择，不修改面板用户。
 
 ### v1.1.6 更新
 
@@ -29,14 +33,14 @@
 
 ### 1. 下载并核对
 
-- [签名插件包 io.github.256051.website-files-1.1.6.tar.gz](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.6/io.github.256051.website-files-1.1.6.tar.gz) · 直接上传该文件，保持压缩格式。GitHub 自动生成的 Source code 仅供阅读和自行编译。
-- [发布公钥](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.6/website-files-primary.pub) · 首次安装时用来验证发布者，主密钥 ID 为 `CF61875F610B444C`。
-- [安装包独立校验文件](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.6/io.github.256051.website-files-1.1.6.tar.gz.sha256) · 在 Linux 将它和安装包放在同一目录，运行 `sha256sum -c io.github.256051.website-files-1.1.6.tar.gz.sha256`。
-- [SHA-256 校验清单](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.6/SHA256SUMS.txt) · 下载后用 PowerShell 的 `Get-FileHash .\io.github.256051.website-files-1.1.6.tar.gz -Algorithm SHA256` 或 Ubuntu 的 `sha256sum io.github.256051.website-files-1.1.6.tar.gz` 比对。摘要不一致时请停止安装。
+- [签名插件包 io.github.256051.website-files-1.1.7.tar.gz](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.7/io.github.256051.website-files-1.1.7.tar.gz) · 直接上传该文件，保持压缩格式。GitHub 自动生成的 Source code 仅供阅读和自行编译。
+- [发布公钥](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.7/website-files-primary.pub) · 首次安装时用来验证发布者，主密钥 ID 为 `CF61875F610B444C`。
+- [安装包独立校验文件](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.7/io.github.256051.website-files-1.1.7.tar.gz.sha256) · 在 Linux 将它和安装包放在同一目录，运行 `sha256sum -c io.github.256051.website-files-1.1.7.tar.gz.sha256`。
+- [SHA-256 校验清单](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.7/SHA256SUMS.txt) · 下载后用 PowerShell 的 `Get-FileHash .\io.github.256051.website-files-1.1.7.tar.gz -Algorithm SHA256` 或 Ubuntu 的 `sha256sum io.github.256051.website-files-1.1.7.tar.gz` 比对。摘要不一致时请停止安装。
 
 ### 2. 信任发布者
 
-这是社区插件，使用 Nginx UI 的包签名机制。原生程序以面板服务账号运行。请先审阅[对应版本源码](https://github.com/256051/nginx-ui-website-files/tree/v1.1.6)，确认信任该发布者再添加公钥。信任范围包括此密钥签发的其他插件。
+这是社区插件，使用 Nginx UI 的包签名机制。原生程序以面板服务账号运行。请先审阅[对应版本源码](https://github.com/256051/nginx-ui-website-files/tree/v1.1.7)，确认信任该发布者再添加公钥。信任范围包括此密钥签发的其他插件。
 
 备份面板实际使用的 `app.ini`。在已有的 `[plugin]` 节合并以下设置，保留已有的其他可信公钥。已添加相同公钥的用户无需重复添加。
 
@@ -49,11 +53,11 @@ DeveloperMode = false
 TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX WebsiteFiles
 ```
 
-保存后只需重启 **Nginx UI 管理服务**。进入 **系统 → 插件 → 从文件安装**，选中下载的 `.tar.gz`。核对插件 ID `io.github.256051.website-files`、版本 v1.1.6 和签名，确认后安装。签名无法验证时请检查公钥和实际生效的配置文件，不要打开开发模式跳过检查。
+保存后只需重启 **Nginx UI 管理服务**。进入 **系统 → 插件 → 从文件安装**，选中下载的 `.tar.gz`。核对插件 ID `io.github.256051.website-files`、版本 v1.1.7 和签名，确认后安装。签名无法验证时请检查公钥和实际生效的配置文件，不要打开开发模式跳过检查。
 
 ### 3. 配置管理员和静态网站
 
-下载配置示例（[Windows](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.6/sites.example.json) / [Ubuntu](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.6/sites.linux.example.json)），按实际环境修改后另存为 UTF-8 编码的 **sites.json**。放入插件数据目录。默认位置如下，若设置了插件 Dir，则用该目录替换前面的 plugins 路径。
+下载配置示例（[Windows](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.7/sites.example.json) / [Ubuntu](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.7/sites.linux.example.json)），按实际环境修改后另存为 UTF-8 编码的 **sites.json**。放入插件数据目录。默认位置如下，若设置了插件 Dir，则用该目录替换前面的 plugins 路径。
 
 ```text
 <app.ini 所在目录>/plugins/.data/io.github.256051.website-files/sites.json
@@ -75,7 +79,7 @@ TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX Web
 以上为 Windows 示例。Ubuntu 配置请把 root 换成现有 Linux 绝对路径，例如 `/srv/sites/www/public` 和 `/srv/sites/docs/public`。不要混用不同系统的路径。
 
 - 示例中，web-editor 可管理两个站点，docs-editor 只可管理 docs.example.com。要让两人管理同样的站点，给两人填写相同的域名列表。每项授权包含该站点的读写、备份、删除、发布和恢复权限。
-- 在 Nginx UI 中核对账号的 ID 和用户名。ID 用字符串，用户名精确匹配。新建面板管理员不会自动获得文件管理权限。插件根据面板传入的身份核对授权，不自行查询角色。撤权时从配置移除对应账号或域名，并停用再启用插件。
+- 在 Nginx UI 中核对账号的 ID 和用户名。ID 用字符串，用户名精确匹配。新建面板管理员不会自动获得文件管理权限。文件接口根据面板传入的身份核对授权。撤权时从配置移除对应账号或域名，并停用再启用插件。
 - 每个账号至少指定一个已配置的域名。禁止通配符、未知域名、重复 ID、重复用户名或同一账号重复授权同一站点。配置无效时所有账号均无法访问。
 - 旧版顶层 user_id 和 username 仍授予原账号全部已配置站点。迁移时先备份 sites.json，将原账号也写入 users，删除顶层的两个旧字段，保留顶层 sites 和原目录。两种格式不能混用。回退到旧版前恢复旧配置。
 
@@ -99,7 +103,7 @@ TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX Web
 
 - 超级管理员必须已在 sites.json 中拥有全部站点权限。允许列表必须包含全部已配置根目录，路径按原字符串精确匹配。可提前批准更多独立的静态网站目录。不要加入磁盘根目录、备份、系统或面板目录。
 - 该文件只能在服务器端设置。缺少文件时保持原来的文件管理功能，不会自动提权。配置不匹配时拒绝加载。手动改动任一配置文件后，停用再启用插件。请限制数据目录的系统权限，并保护面板会话。
-- 超级管理员打开「网站管理 → 文件管理 → 授权管理」。输入已有面板管理员的 ID 和用户名，勾选站点，点击「保存更改」。插件不查询面板用户库，务必核对这两个值。普通站点管理员不能读取授权配置、改动授权或恢复配置。
+- 超级管理员打开「网站管理 → 文件管理 → 授权管理」。点击「添加管理员」，搜索并选择现有面板管理员，勾选站点并点「确定」，再点击「保存更改」。已授权、停用和只读账号不出现在新增列表中。若列表为空，请先在面板中创建或启用管理员，然后刷新列表。普通站点管理员不能读取授权配置、改动授权或恢复配置。
 - 「站点管理」可新增、编辑或移除已批准目录的映射。新增站点只授权超级管理员。编辑映射时原授权随映射保留。移除不会删除网站或备份。更改不修改 Nginx 配置和 DNS。每个账号至少保留一个站点，否则请移除该账号。
 - 界面保存立即生效，其他已打开的页面刷新后更新列表。保存前会检查配置版本并备份，正在分片上传时需稍后再试。「变更与恢复」展示最近 30 次变更、账号、时间和差异。恢复将覆盖当前授权配置，并为当前版本创建新备份。配置记录保存在私有数据目录 access-history，独立于每个站点的内容备份。
 - 首次界面保存会将旧单账号格式转换为 users 列表。升级前另存原配置及备份。如需回退请恢复与原版本匹配的配置。
@@ -110,4 +114,4 @@ TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX Web
 
 在线修改即时生效。整站发布和恢复会清理目标版本中不存在的文件，操作前会自动备份。请保留独立的异地备份。若提示 403，请核对登录用户及 ID。若提示 503，请核对数据目录、JSON 格式和每个站点的路径与权限。
 
-[版本源码与许可证](https://github.com/256051/nginx-ui-website-files/tree/v1.1.6) · [反馈问题](https://github.com/256051/nginx-ui-website-files/issues)
+[版本源码与许可证](https://github.com/256051/nginx-ui-website-files/tree/v1.1.7) · [反馈问题](https://github.com/256051/nginx-ui-website-files/issues)

@@ -307,6 +307,36 @@
 .wf-manager .wf-access footer {
   padding-top: 10px;
 }
+.wf-manager .wf-choices {
+  margin: 10px 0 18px;
+  max-height: min(22vh, 190px);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.wf-manager .wf-choices label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px;
+  margin: 0;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.wf-manager .wf-choices label:is(:hover, .chosen) {
+  background: var(--hover);
+}
+.wf-manager .wf-choices input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--blue);
+}
+.wf-manager .wf-choices small {
+  margin-left: auto;
+  color: var(--dim);
+}
 @media (max-width: 780px) {
   .wf-manager {
     padding: 14px;

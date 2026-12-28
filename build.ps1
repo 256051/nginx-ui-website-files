@@ -41,6 +41,8 @@ try {
         $env:GOOS = $previousOS
         $env:CGO_ENABLED = $previousCGO
     }
+    node --test tests/users.test.js
+    Assert-ExitCode
     npm.cmd run build
     Assert-ExitCode
     Copy-Item dist/main.js,dist/style.css "$stage/webapp/dist"

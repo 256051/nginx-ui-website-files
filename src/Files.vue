@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import Access from './Access.vue'
 import './style.css'
-const { api } = defineProps({ api: Object })
+const { api, listAdmins } = defineProps({ api: Object, listAdmins: Function })
 const sites = ref([])
 const canManage = ref(false)
 const managing = ref(false)
@@ -283,7 +283,7 @@ function backup() {
 
 <template>
   <section class="wf-manager" :aria-busy="!!busy">
-    <Access v-if="managing" :api="api" @back="leaveAccess" />
+    <Access v-if="managing" :api="api" :list-admins="listAdmins" @back="leaveAccess" />
     <aside v-else-if="!sites.length" role="status">
       {{ busy || error }} <button :disabled="!!busy" @click="initialize">重试</button>
     </aside>

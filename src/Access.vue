@@ -1,6 +1,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-const { api } = defineProps({ api: Object })
+import { candidates, sameAccount } from './users.js'
+const { api, listAdmins } = defineProps({ api: Object, listAdmins: Function })
 const emit = defineEmits(['back'])
 const info = ref(null),
   original = ref(''),
@@ -20,6 +21,26 @@ const owner = (u) =>
   u.user_id === info.value.policy.user_id && u.username === info.value.policy.username
 const time = (t) => new Date(t).toLocaleString('zh-CN', { hour12: false })
 const tabs = ['管理员授权', '站点管理', '变更与恢复']
+const options = computed(() => {
+  const e = edit.value
+  return e?.kind === 'users' ? candidates(e.accounts, info.value.users, e.index, e.search) : []
+})
+const selection = computed(() => options.value.find((a) => a.user_id === edit.value.user_id))
+const unavailable = '读取用户列表失败，请检查面板登录状态及 core_api 权限后重试。'
+async function refreshAccounts() {
+  const draft = edit.value
+  draft.loading = true
+  draft.failed = false
+  draft.accounts = []
+  invalid.value = ''
+  try {
+    draft.accounts = await listAdmins()
+  } catch {
+    draft.failed = true
+  } finally {
+    draft.loading = false
+  }
+}
 function failure(e) {
   const msg = e.response?.data
   return typeof msg === 'string' && msg.length < 240
@@ -51,9 +72,20 @@ function back() {
 }
 function show(kind, index = -1) {
   const row = index < 0 ? {} : info.value[kind][index]
-  edit.value = { kind, index, ...row }
+  edit.value =
+    kind === 'users'
+      ? {
+          kind,
+          index,
+          user_id: row.user_id || '',
+          sites: [...(row.sites || [])],
+          accounts: [],
+          search: '',
+        }
+      : { kind, index, ...row }
   invalid.value = ''
   dialog.value.showModal()
+  if (kind === 'users') refreshAccounts()
 }
 function apply() {
   const { kind, index } = edit.value
@@ -62,12 +94,11 @@ function apply() {
     invalid.value = msg
   }
   if (kind === 'users') {
-    const { user_id, username } = edit.value
-    if (!/^[1-9][0-9]*$/.test(user_id) || !username) return fail('请填写正确的用户 ID 和用户名')
-    if (users.some((u, i) => i !== index && (u.user_id === user_id || u.username === username)))
-      return fail('用户 ID 或用户名已存在')
-    if (index < 0) users.push({ user_id, username, sites: [] })
-    else Object.assign(users[index], { user_id, username })
+    if (!selection.value) return fail('请选择面板管理员')
+    if (!edit.value.sites.length) return fail('请至少勾选一个站点')
+    const row = { ...selection.value, sites: [...edit.value.sites] }
+    if (index < 0) users.push(row)
+    else users[index] = row
   } else {
     const { domain, root } = edit.value
     if (
@@ -132,6 +163,20 @@ async function save(change) {
   error.value = notice.value = ''
   busy.value = true
   try {
+    if (!change) {
+      const previous = JSON.parse(original.value).users
+      const added = body.users.filter((u) => !previous.some((p) => sameAccount(p, u)))
+      if (added.length) {
+        let active
+        try {
+          active = await listAdmins()
+        } catch {
+          throw Error(unavailable)
+        }
+        if (added.some((u) => !active.some((a) => sameAccount(a, u))))
+          throw Error('所选账号已改名、停用或不再是管理员，请重新选择。')
+      }
+    }
     await api.post('/management', body, {
       headers: { 'X-Website-Files': '1', 'Content-Type': 'application/json' },
     })
@@ -210,9 +255,13 @@ async function save(change) {
       <div v-else-if="tab === 1">
         <div class="wf-access-line">
           <p>从服务器批准的目录中选择。修改映射只影响文件管理，不改动 Nginx 配置或网站文件。</p>
-          <button class="primary" :disabled="!hasFreeRoot" @click="show('sites')">＋ 添加站点</button>
+          <button class="primary" :disabled="!hasFreeRoot" @click="show('sites')">
+            ＋ 添加站点
+          </button>
         </div>
-        <p v-if="!hasFreeRoot">所有已批准的目录都在使用中。新增目录需先由服务器管理员加入允许列表。</p>
+        <p v-if="!hasFreeRoot">
+          所有已批准的目录都在使用中。新增目录需先由服务器管理员加入允许列表。
+        </p>
         <div class="wf-table">
           <table>
             <thead>
@@ -266,27 +315,66 @@ async function save(change) {
         </div>
       </footer>
     </template>
-    <dialog ref="dialog">
+    <dialog ref="dialog" @close="edit = null">
       <form v-if="edit" @submit.prevent="apply">
         <strong
           >{{ edit.index < 0 ? '添加' : '编辑'
           }}{{ edit.kind === 'users' ? '管理员' : '站点' }}</strong
         >
         <template v-if="edit.kind === 'users'">
-          <p>填写已有 Nginx UI 管理员的账号信息。请核对 ID 和用户名，无需密码。</p>
-          <label
-            >用户 ID<input
-              v-model.trim="edit.user_id"
-              required
-              inputmode="numeric"
-              pattern="[1-9][0-9]*"
-              maxlength="20"
+          <p v-if="edit.index >= 0">
+            正在编辑 {{ info.users[edit.index].username }}。切换账号将转交勾选的站点权限。
+          </p>
+          <p v-else>仅显示已启用且尚未授权的 Nginx UI 管理员。</p>
+          <div class="wf-access-line">
+            <b>面板账号</b>
+            <button type="button" :disabled="edit.loading" @click="refreshAccounts">
+              刷新列表
+            </button>
+          </div>
+          <p v-if="edit.loading" role="status">正在读取用户列表…</p>
+          <aside class="bad" v-else-if="edit.failed" role="alert">{{ unavailable }}</aside>
+          <template v-else>
+            <input
+              v-model="edit.search"
+              placeholder="搜索用户名"
+              aria-label="搜索用户名"
               autocomplete="off"
-          /></label>
-          <label
-            >用户名<input v-model.trim="edit.username" required maxlength="128" autocomplete="off"
-          /></label>
-          <p v-if="edit.index >= 0">变更账号后，原有勾选的站点权限将转交给新账号。</p>
+              @input="edit.user_id = ''"
+            />
+            <div v-if="options.length" class="wf-choices" role="radiogroup" aria-label="面板账号">
+              <label
+                v-for="account in options"
+                :key="account.user_id"
+                :class="{ chosen: edit.user_id === account.user_id }"
+              >
+                <input
+                  type="radio"
+                  name="wf-user"
+                  v-model="edit.user_id"
+                  :value="account.user_id"
+                />
+                <span>{{ account.username }}</span
+                ><small>#{{ account.user_id }}</small>
+              </label>
+            </div>
+            <p v-else role="status">
+              {{
+                edit.search.trim()
+                  ? '没有匹配的管理员'
+                  : '暂无可选管理员。请先在 Nginx UI 中添加或启用管理员，再刷新列表。'
+              }}
+            </p>
+            <template v-if="selection">
+              <b>站点授权</b>
+              <div class="wf-choices">
+                <label v-for="s in info.sites" :key="s.domain">
+                  <input type="checkbox" v-model="edit.sites" :value="s.domain" />
+                  <span>{{ s.domain }}</span>
+                </label>
+              </div>
+            </template>
+          </template>
         </template>
         <template v-else>
           <label
@@ -319,7 +407,12 @@ async function save(change) {
         <aside class="bad" v-if="invalid" role="alert">{{ invalid }}</aside>
         <div class="wf-end">
           <button type="button" @click="dialog.close()">取消</button
-          ><button class="primary">确定</button>
+          ><button
+            class="primary"
+            :disabled="edit.kind === 'users' && (!selection || !edit.sites.length)"
+          >
+            确定
+          </button>
         </div>
       </form>
     </dialog>
