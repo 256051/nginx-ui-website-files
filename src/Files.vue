@@ -1,8 +1,11 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import Access from './Access.vue'
 import './style.css'
 const { api } = defineProps({ api: Object })
 const sites = ref([])
+const canManage = ref(false)
+const managing = ref(false)
 const site = ref(''),
   dir = ref(''),
   rows = ref([]),
@@ -75,13 +78,17 @@ async function transfer(op, params, file) {
   const label = busy.value
   busy.value = '正在校验 ' + file.name
   const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
-  const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
+  const digest = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('')
   let token = ''
   for (let offset = 0; offset < file.size; offset += chunk) {
     const end = Math.min(offset + chunk, file.size)
     busy.value = label + ' · 分片 ' + (1 + offset / chunk) + ' / ' + Math.ceil(file.size / chunk)
-    const result = await post(op + '-part', { ...params, site: target, offset, total: file.size },
-      file.slice(offset, end), { 'X-Upload-SHA256': digest, 'X-Upload-ID': token })
+    const result = await post(
+      op + '-part',
+      { ...params, site: target, offset, total: file.size },
+      file.slice(offset, end),
+      { 'X-Upload-SHA256': digest, 'X-Upload-ID': token },
+    )
     if (end === file.size) return result
     if (!result?.transfer || result.next !== end) throw Error('分片未确认，请重新上传')
     token = result.transfer
@@ -97,14 +104,18 @@ async function run(label, fn) {
     let s = e.response?.data
     if (s instanceof Blob) s = await s.text()
     error.value =
-      typeof s === 'string' && s.length < 240 ? s : s?.message || e.message || '操作失败，请刷新后重试'
+      typeof s === 'string' && s.length < 240
+        ? s
+        : s?.message || e.message || '操作失败，请刷新后重试'
   } finally {
     busy.value = ''
   }
 }
 async function read() {
   ready.value = false
-  const data = historyTab.value ? await get('versions') : (await get('list', { path: dir.value })).items
+  const data = historyTab.value
+    ? await get('versions')
+    : (await get('list', { path: dir.value })).items
   if (!Array.isArray(data)) throw Error('未读取到目录，请刷新面板')
   rows.value = data
   ready.value = true
@@ -136,12 +147,21 @@ function close() {
 onBeforeUnmount(release)
 async function initialize() {
   await run('正在读取站点', async () => {
-    const data = await get('sites')
+    const { sites: data, manage } = await get('session')
     if (!Array.isArray(data) || !data.length) throw Error('未配置站点')
+    canManage.value = manage === true
+    dir.value = search.value = ''
+    rows.value = []
+    historyTab.value = false
     sites.value = data
     site.value = data[0]
     await read()
   })
+}
+function leaveAccess() {
+  managing.value = false
+  sites.value = []
+  initialize()
 }
 onMounted(initialize)
 let bom = false,
@@ -156,7 +176,11 @@ function show(op, r = {}) {
       const b = await get('download', { path: join(r.Name) }, true)
       if (op === 'image')
         photo.value = URL.createObjectURL(
-          b.slice(0, b.size, 'image/' + r.Name.split('.').pop().toLowerCase().replace(/^jpg$/, 'jpeg')),
+          b.slice(
+            0,
+            b.size,
+            'image/' + r.Name.split('.').pop().toLowerCase().replace(/^jpg$/, 'jpeg'),
+          ),
         )
       else {
         const a = new Uint8Array(await b.arrayBuffer())
@@ -182,7 +206,8 @@ function confirmAction() {
       if (op === 'publish') data = r.file
       else p.name = r.Name
     } else if (['mkdir', 'create', 'rename', 'unzip'].includes(op)) {
-      if (!input.value.trim() || /[\\/]/.test(input.value)) throw Error('请输入单个文件或文件夹名称')
+      if (!input.value.trim() || /[\\/]/.test(input.value))
+        throw Error('请输入单个文件或文件夹名称')
       if (op === 'rename' || op === 'unzip') p.name = input.value
       else p.path = join(input.value)
       if (op === 'create') {
@@ -190,7 +215,10 @@ function confirmAction() {
         data = new Blob([content.value])
       }
     } else if (op === 'edit')
-      data = new Blob([bom ? '\ufeff' : '', crlf ? content.value.replace(/\n/g, '\r\n') : content.value])
+      data = new Blob([
+        bom ? '\ufeff' : '',
+        crlf ? content.value.replace(/\n/g, '\r\n') : content.value,
+      ])
     const result = op === 'publish' ? await transfer(action, p, data) : await post(action, p, data)
     close()
     if (['publish', 'restore'].includes(op)) dir.value = ''
@@ -255,7 +283,8 @@ function backup() {
 
 <template>
   <section class="wf-manager" :aria-busy="!!busy">
-    <aside v-if="!sites.length" role="status">
+    <Access v-if="managing" :api="api" @back="leaveAccess" />
+    <aside v-else-if="!sites.length" role="status">
       {{ busy || error }} <button :disabled="!!busy" @click="initialize">重试</button>
     </aside>
     <fieldset v-else :disabled="!!busy">
@@ -276,6 +305,7 @@ function backup() {
       <div class="wf-tabs">
         <button :class="{ selected: !historyTab }" @click="visit(dir)">网站文件</button
         ><button :class="{ selected: historyTab }" @click="visit(dir, true)">备份与发布</button>
+        <button v-if="canManage" @click="managing = true">授权管理</button>
       </div>
       <div class="wf-bar">
         <template v-if="!historyTab">
@@ -399,9 +429,13 @@ function backup() {
           placeholder="输入 UTF-8 文本"
         ></textarea>
         <img v-if="photo" :src="photo" :alt="current.Name" />
-        <aside v-if="error || busy" :class="{ bad: error }" role="status">{{ busy || error }}</aside>
+        <aside v-if="error || busy" :class="{ bad: error }" role="status">
+          {{ busy || error }}
+        </aside>
         <div class="wf-end">
-          <button type="button" @click="close" :disabled="!!busy">{{ photo ? '关闭' : '取消' }}</button>
+          <button type="button" @click="close" :disabled="!!busy">
+            {{ photo ? '关闭' : '取消' }}
+          </button>
           <button
             v-if="!photo"
             type="submit"

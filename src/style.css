@@ -95,7 +95,7 @@
   border-color: var(--blue);
   color: var(--blue);
 }
-.wf-manager :is(.wf-bar button, .wf-end button, input, textarea) {
+.wf-manager :is(.wf-bar button, .wf-end button, input, textarea, select) {
   font: inherit;
   border: 1px solid var(--line);
   color: var(--fg);
@@ -237,6 +237,75 @@
 .wf-manager .wf-end {
   justify-content: flex-end;
   margin-top: 18px;
+}
+.wf-manager .wf-access-line {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.wf-manager .wf-access-line p {
+  margin: 0;
+}
+.wf-manager .wf-access .primary {
+  padding: 7px 15px;
+  border-radius: 6px;
+}
+.wf-manager .wf-role {
+  padding: 3px 9px;
+  background: var(--hover);
+  color: var(--blue);
+  font-size: 13px;
+  border-radius: 5px;
+}
+.wf-manager .wf-access header .wf-role {
+  margin-left: auto;
+}
+.wf-manager .wf-access td:first-child {
+  width: auto;
+}
+.wf-manager .wf-access :is(th, td):nth-child(3) {
+  display: table-cell;
+}
+.wf-manager .wf-id {
+  color: var(--dim);
+  font-size: 13px;
+  margin-left: 6px;
+}
+.wf-manager .wf-access .wf-check {
+  display: flex;
+  padding: 5px;
+  justify-content: center;
+}
+.wf-manager .wf-check input {
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.wf-manager .wf-access select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.wf-manager .wf-access article {
+  border-bottom: 1px solid var(--line);
+  padding: 16px 0;
+  overflow-wrap: anywhere;
+  color: var(--dim);
+  line-height: 1.8;
+}
+.wf-manager .wf-access article b {
+  color: var(--fg);
+}
+.wf-manager .wf-access article .wf-access-line {
+  margin-bottom: 6px;
+}
+.wf-manager .wf-access footer {
+  padding-top: 10px;
 }
 @media (max-width: 780px) {
   .wf-manager {

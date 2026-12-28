@@ -6,14 +6,16 @@ A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64 and Linux
 
 ## 直接安装 · 无需编译
 
-**[下载 v1.1.5 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.5/io.github.256051.website-files-1.1.5.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
+**[下载 v1.1.6 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.6/io.github.256051.website-files-1.1.6.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
 
 1. 下载 `.tar.gz`，核对 SHA-256。不要上传 GitHub 自动生成的 Source code 压缩包。
 2. 按 [安装说明](INSTALL.md#2-信任发布者) 核对发布者公钥，合并面板配置并重启 Nginx UI 管理服务。
 3. 在 **系统 → 插件 → 从文件安装** 上传原始签名包。Windows 和 Linux 使用同一个文件。
 4. 参考 [Windows 示例](sites.example.json) 或 [Ubuntu 示例](sites.linux.example.json) 设置 `sites.json`，配置目录权限，再启用插件。刷新后从 **网站管理 → 文件管理** 进入。
 
-从 v1.0.0 至 v1.1.4 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
+从 v1.0.0 至 v1.1.5 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
+
+**授权管理（v1.1.6）**　配置管理策略后，超级管理员可在界面中分配站点权限、查看日志和恢复历史配置。旧配置默认不启用授权入口。
 
 **多管理员与站点授权（v1.1.5）**　同一站点可授权给多位管理员，每个账号只看到被授权的站点。插件在服务端检查文件操作、目录下载、备份、发布和恢复权限。分片传输绑定发起账号，其他管理员无法接管或覆盖正在传输的分片。
 
@@ -82,7 +84,7 @@ try {
 }
 ```
 
-脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.5.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
+脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.6.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
 
 ## 2. 安装自行签名的包
 
@@ -137,6 +139,25 @@ D:\Sites\
    ├─ public\index.html
    └─ .website-files\
 ```
+
+### 授权管理（可选）
+
+服务器管理员首次启用时，在插件数据目录中将下面的内容保存为 `management.json`，与 `sites.json` 同级。替换为实际超级管理员的 ID、用户名和已批准的静态网站根目录。Linux 使用对应的绝对路径。
+
+~~~json
+{
+  "user_id": "42",
+  "username": "web-editor",
+  "allowed_roots": ["D:/Sites/www/public", "D:/Sites/docs/public"]
+}
+~~~
+
+- 超级管理员必须已在 sites.json 中拥有全部站点权限。允许列表必须包含全部已配置根目录，路径按原字符串精确匹配。可提前批准更多独立的静态网站目录。不要加入磁盘根目录、备份、系统或面板目录。
+- 该文件只能在服务器端设置。缺少文件时保持原来的文件管理功能，不会自动提权。配置不匹配时拒绝加载。手动改动任一配置文件后，停用再启用插件。请限制数据目录的系统权限，并保护面板会话。
+- 超级管理员打开「网站管理 → 文件管理 → 授权管理」。输入已有面板管理员的 ID 和用户名，勾选站点，点击「保存更改」。插件不查询面板用户库，务必核对这两个值。普通站点管理员不能读取授权配置、改动授权或恢复配置。
+- 「站点管理」可新增、编辑或移除已批准目录的映射。新增站点只授权超级管理员。编辑映射时原授权随映射保留。移除不会删除网站或备份。更改不修改 Nginx 配置和 DNS。每个账号至少保留一个站点，否则请移除该账号。
+- 界面保存立即生效，其他已打开的页面刷新后更新列表。保存前会检查配置版本并备份，正在分片上传时需稍后再试。「变更与恢复」展示最近 30 次变更、账号、时间和差异。恢复将覆盖当前授权配置，并为当前版本创建新备份。配置记录保存在私有数据目录 access-history，独立于每个站点的内容备份。
+- 首次界面保存会将旧单账号格式转换为 users 列表。升级前另存原配置及备份。如需回退请恢复与原版本匹配的配置。
 
 ## Permissions
 

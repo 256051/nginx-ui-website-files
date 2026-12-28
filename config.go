@@ -16,14 +16,16 @@ type administrator struct {
 	Sites    []string `json:"sites"`
 }
 
+type siteConfig struct {
+	Domain string `json:"domain"`
+	Root   string `json:"root"`
+}
+
 type configuration struct {
 	UserID   string          `json:"user_id,omitempty"`
 	Username string          `json:"username,omitempty"`
 	Users    []administrator `json:"users,omitempty"`
-	Sites    []struct {
-		Domain string `json:"domain"`
-		Root   string `json:"root"`
-	} `json:"sites"`
+	Sites    []siteConfig    `json:"sites"`
 }
 
 // The old format grants its single account all configured sites. In the new
@@ -68,7 +70,7 @@ func overlaps(a, b string) bool {
 	return strings.HasPrefix(a, b) || strings.HasPrefix(b, a)
 }
 
-// Load once from the host's private data directory. Never derive roots from HTTP input.
+// Without an explicit server-side management policy, retain file-only access.
 func configuredHandler(data string) (result *handler) {
 	defer func() {
 		if recover() != nil {
@@ -79,17 +81,26 @@ func configuredHandler(data string) (result *handler) {
 	dir, e := os.OpenRoot(data)
 	require(e)
 	defer dir.Close()
-	f := safeOpen(dir, "sites.json")
-	defer f.Close()
-	b, e := io.ReadAll(io.LimitReader(f, 65537))
-	require(e)
-	check(len(b) <= 65536, configError)
-	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
+	b := readPrivate(dir, "sites.json", 65536)
+	h := parseSites(data, b)
+	h.data = data
+	h.revision = fingerprint(b)
+	h.policy = loadPolicy(dir, h)
+	return h
+}
+
+func strictJSON(b []byte, target any) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
-	var cfg configuration
-	require(dec.Decode(&cfg))
+	require(dec.Decode(target))
 	check(dec.Decode(new(any)) == io.EOF, configError)
+}
+
+func parseSites(data string, b []byte) *handler {
+	check(len(b) <= 65536, configError)
+	b = bytes.TrimPrefix(b, []byte{0xef, 0xbb, 0xbf})
+	var cfg configuration
+	strictJSON(b, &cfg)
 	// Explicit null/empty users must never fall back to a legacy grant.
 	var fields map[string]json.RawMessage
 	require(json.Unmarshal(b, &fields))
@@ -125,5 +136,10 @@ func configuredHandler(data string) (result *handler) {
 		domains = append(domains, d)
 	}
 	h.allowed = cfg.permissions(domains, !multi)
+	if !multi {
+		cfg.Users = []administrator{{cfg.UserID, cfg.Username, domains}}
+		cfg.UserID, cfg.Username = "", ""
+	}
+	h.config = cfg
 	return h
 }

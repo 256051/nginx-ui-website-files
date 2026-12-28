@@ -1,0 +1,327 @@
+<script setup>
+import { ref, computed, onMounted } from 'vue'
+const { api } = defineProps({ api: Object })
+const emit = defineEmits(['back'])
+const info = ref(null),
+  original = ref(''),
+  tab = ref(0),
+  busy = ref(false)
+const error = ref(''),
+  notice = ref(''),
+  edit = ref(null),
+  dialog = ref(null),
+  invalid = ref('')
+const value = () => JSON.stringify({ users: info.value.users, sites: info.value.sites })
+const dirty = computed(() => info.value && value() !== original.value)
+const hasFreeRoot = computed(() =>
+  info.value.policy.allowed_roots.some((root) => !info.value.sites.some((s) => s.root === root)),
+)
+const owner = (u) =>
+  u.user_id === info.value.policy.user_id && u.username === info.value.policy.username
+const time = (t) => new Date(t).toLocaleString('zh-CN', { hour12: false })
+const tabs = ['管理员授权', '站点管理', '变更与恢复']
+function failure(e) {
+  const msg = e.response?.data
+  return typeof msg === 'string' && msg.length < 240
+    ? msg.trim()
+    : msg?.message || e.message || '操作失败'
+}
+async function load(note = '') {
+  busy.value = true
+  error.value = ''
+  notice.value = note
+  try {
+    const { data } = await api.get('/management')
+    if (!data?.policy || !Array.isArray(data.users)) throw Error('授权配置不可用')
+    info.value = data
+    original.value = value()
+  } catch (e) {
+    info.value = null
+    error.value = failure(e)
+  } finally {
+    busy.value = false
+  }
+}
+onMounted(() => load())
+function discard() {
+  return !dirty.value || window.confirm('放弃尚未保存的授权更改？')
+}
+function back() {
+  if (discard()) emit('back')
+}
+function show(kind, index = -1) {
+  const row = index < 0 ? {} : info.value[kind][index]
+  edit.value = { kind, index, ...row }
+  invalid.value = ''
+  dialog.value.showModal()
+}
+function apply() {
+  const { kind, index } = edit.value
+  const { sites, users } = info.value
+  const fail = (msg) => {
+    invalid.value = msg
+  }
+  if (kind === 'users') {
+    const { user_id, username } = edit.value
+    if (!/^[1-9][0-9]*$/.test(user_id) || !username) return fail('请填写正确的用户 ID 和用户名')
+    if (users.some((u, i) => i !== index && (u.user_id === user_id || u.username === username)))
+      return fail('用户 ID 或用户名已存在')
+    if (index < 0) users.push({ user_id, username, sites: [] })
+    else Object.assign(users[index], { user_id, username })
+  } else {
+    const { domain, root } = edit.value
+    if (
+      !domain ||
+      domain.length > 253 ||
+      !domain.includes('.') ||
+      domain.split('.').some((x) => !/^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/.test(x))
+    )
+      return fail('请输入小写域名，不含协议、路径或端口')
+    if (!root || sites.some((s, i) => i !== index && (s.domain === domain || s.root === root)))
+      return fail('请选择允许的目录，域名和目录不能重复')
+    if (index < 0) {
+      sites.push({ domain, root })
+      users.find(owner).sites.push(domain)
+    } else {
+      const old = sites[index].domain
+      for (const u of users) u.sites = u.sites.map((d) => (d === old ? domain : d))
+      sites[index] = { domain, root }
+    }
+  }
+  notice.value = error.value = ''
+  dialog.value.close()
+}
+function remove(kind, index) {
+  const row = info.value[kind][index]
+  if (kind === 'users') {
+    if (
+      owner(row) ||
+      !window.confirm('移除 ' + row.username + ' 的全部文件管理权限？面板账号会保留。')
+    )
+      return
+  } else {
+    if (
+      info.value.sites.length === 1 ||
+      !window.confirm('移除 ' + row.domain + ' 的站点授权？网站文件及备份会保留。')
+    )
+      return
+    for (const u of info.value.users) u.sites = u.sites.filter((d) => d !== row.domain)
+  }
+  info.value[kind].splice(index, 1)
+  notice.value = error.value = ''
+}
+async function save(change) {
+  if (busy.value) return
+  if (change && dirty.value) {
+    error.value = '请先保存或放弃当前更改'
+    return
+  }
+  const empty = info.value.users.find((u) => !u.sites.length)
+  if (!change && empty) {
+    error.value = '请为 ' + empty.username + ' 勾选站点，或移除该管理员'
+    return
+  }
+  const label = change
+    ? '恢复到 ' + time(change.at) + ' 变更前的全部授权和站点配置？网站内容不会变化。'
+    : '确认保存？勾选的账号可对相应站点读写文件、发布、恢复及删除备份。'
+  if (!window.confirm(label + ' 当前配置会自动备份。')) return
+  const body = {
+    revision: info.value.revision,
+    ...(change ? { restore: change.id } : JSON.parse(value())),
+  }
+  error.value = notice.value = ''
+  busy.value = true
+  try {
+    await api.post('/management', body, {
+      headers: { 'X-Website-Files': '1', 'Content-Type': 'application/json' },
+    })
+    await load(change ? '已恢复配置并立即生效' : '授权已保存并立即生效')
+  } catch (e) {
+    error.value = failure(e)
+  } finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <fieldset class="wf-access" :disabled="busy" :aria-busy="busy">
+    <header>
+      <button @click="back">← 文件管理</button><strong>授权管理</strong>
+      <span v-if="info" class="wf-role">超级管理员 · {{ info.policy.username }}</span>
+    </header>
+    <div class="wf-tabs">
+      <button
+        v-for="(name, i) in tabs"
+        :key="name"
+        :class="{ selected: tab === i }"
+        @click="tab = i"
+      >
+        {{ name }}
+      </button>
+    </div>
+    <aside v-if="busy || error || (!dirty && notice)" :class="{ bad: error }" role="status">
+      {{ busy ? '正在处理…' : error || notice }}
+    </aside>
+    <button v-if="!info && !busy" @click="load()">重新加载</button>
+    <template v-if="info">
+      <div v-if="tab === 0">
+        <div class="wf-access-line">
+          <p>勾选后可管理该站点的文件、发布和备份。超级管理员由服务器指定。</p>
+          <button class="primary" @click="show('users')">＋ 添加管理员</button>
+        </div>
+        <div class="wf-table">
+          <table>
+            <thead>
+              <tr>
+                <th>面板账号</th>
+                <th v-for="s in info.sites" :key="s.domain">{{ s.domain }}</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(u, i) in info.users" :key="u.user_id">
+                <td>
+                  <b>{{ u.username }}</b> <span class="wf-id">#{{ u.user_id }}</span>
+                </td>
+                <td v-for="s in info.sites" :key="s.domain">
+                  <label class="wf-check">
+                    <input
+                      type="checkbox"
+                      v-model="u.sites"
+                      :value="s.domain"
+                      :disabled="owner(u)"
+                      :aria-label="u.username + ' · ' + s.domain"
+                    />
+                  </label>
+                </td>
+                <td>
+                  <span class="wf-role" v-if="owner(u)">超级管理员</span>
+                  <div class="wf-actions" v-else>
+                    <button @click="show('users', i)">编辑</button
+                    ><button class="danger" @click="remove('users', i)">移除</button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div v-else-if="tab === 1">
+        <div class="wf-access-line">
+          <p>从服务器批准的目录中选择。修改映射只影响文件管理，不改动 Nginx 配置或网站文件。</p>
+          <button class="primary" :disabled="!hasFreeRoot" @click="show('sites')">＋ 添加站点</button>
+        </div>
+        <p v-if="!hasFreeRoot">所有已批准的目录都在使用中。新增目录需先由服务器管理员加入允许列表。</p>
+        <div class="wf-table">
+          <table>
+            <thead>
+              <tr>
+                <th>域名</th>
+                <th>网站根目录</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="(s, i) in info.sites" :key="s.domain">
+                <td>{{ s.domain }}</td>
+                <td>
+                  <code>{{ s.root }}</code>
+                </td>
+                <td>
+                  <div class="wf-actions">
+                    <button @click="show('sites', i)">编辑</button
+                    ><button
+                      class="danger"
+                      :disabled="info.sites.length === 1"
+                      @click="remove('sites', i)"
+                    >
+                      移除
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+      <div v-else>
+        <p>最近 30 次变更。恢复会还原该次变更前的账号与站点授权，并另存当前配置。</p>
+        <div v-if="!info.history.length" class="wf-empty">暂时没有变更记录</div>
+        <article v-for="c in info.history" :key="c.id">
+          <div class="wf-access-line">
+            <b>{{ c.action }}</b
+            ><span>{{ time(c.at) }} · {{ c.by }}</span
+            ><button :disabled="!!dirty" @click="save(c)">恢复到变更前</button>
+          </div>
+          <div v-for="line in c.changes" :key="line">{{ line }}</div>
+        </article>
+      </div>
+      <footer>
+        <span>{{ info.users.length }} 位管理员 · {{ info.sites.length }} 个站点</span>
+        <div class="wf-actions">
+          <span v-if="dirty">有未保存的修改</span>
+          <button @click="discard() && load()">{{ dirty ? '放弃更改' : '重新加载' }}</button>
+          <button class="primary" :disabled="!dirty" @click="save()">保存更改</button>
+        </div>
+      </footer>
+    </template>
+    <dialog ref="dialog">
+      <form v-if="edit" @submit.prevent="apply">
+        <strong
+          >{{ edit.index < 0 ? '添加' : '编辑'
+          }}{{ edit.kind === 'users' ? '管理员' : '站点' }}</strong
+        >
+        <template v-if="edit.kind === 'users'">
+          <p>填写已有 Nginx UI 管理员的账号信息。请核对 ID 和用户名，无需密码。</p>
+          <label
+            >用户 ID<input
+              v-model.trim="edit.user_id"
+              required
+              inputmode="numeric"
+              pattern="[1-9][0-9]*"
+              maxlength="20"
+              autocomplete="off"
+          /></label>
+          <label
+            >用户名<input v-model.trim="edit.username" required maxlength="128" autocomplete="off"
+          /></label>
+          <p v-if="edit.index >= 0">变更账号后，原有勾选的站点权限将转交给新账号。</p>
+        </template>
+        <template v-else>
+          <label
+            >域名<input
+              v-model.trim="edit.domain"
+              required
+              placeholder="www.example.com"
+              autocomplete="off"
+          /></label>
+          <label
+            >网站根目录<select v-model="edit.root" required>
+              <option
+                v-for="root in info.policy.allowed_roots"
+                :key="root"
+                :value="root"
+                :disabled="info.sites.some((s, i) => i !== edit.index && s.root === root)"
+              >
+                {{ root }}
+              </option>
+            </select></label
+          >
+          <p>
+            仅可选择已批准且未占用的目录。{{
+              edit.index >= 0
+                ? '原站点授权会跟随新映射，请检查管理员列表。'
+                : '新站点默认只授权给超级管理员。'
+            }}
+          </p>
+        </template>
+        <aside class="bad" v-if="invalid" role="alert">{{ invalid }}</aside>
+        <div class="wf-end">
+          <button type="button" @click="dialog.close()">取消</button
+          ><button class="primary">确定</button>
+        </div>
+      </form>
+    </dialog>
+  </fieldset>
+</template>

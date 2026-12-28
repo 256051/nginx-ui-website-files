@@ -23,10 +23,13 @@ import (
 type website struct{ base, release string }
 type identity struct{ id, name string }
 type handler struct {
-	allowed   map[identity][]string
-	sites     map[string]website
-	mu        sync.Mutex
-	transfers map[string]*transfer
+	data, revision string
+	config         configuration
+	policy         *managementPolicy
+	allowed        map[identity][]string
+	sites          map[string]website
+	mu             sync.Mutex
+	transfers      map[string]*transfer
 }
 
 const private = ".website-files"
@@ -216,6 +219,8 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, string(configError), 503)
 		return
 	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
 	actor := identity{u.ID, u.Name}
 	domains := h.allowed[actor]
 	if u.ID == "" || u.Name == "" || len(domains) == 0 {
@@ -223,6 +228,14 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	defer report(w)
+	if req.URL.Path == "/session" && req.Method == "GET" {
+		send(w, map[string]any{"sites": domains, "manage": h.canManage(actor)})
+		return
+	}
+	if strings.HasPrefix(req.URL.Path, "/management") {
+		h.manage(w, req, actor)
+		return
+	}
 	if req.URL.Path == "/sites" && req.Method == "GET" {
 		send(w, domains)
 		return
@@ -242,8 +255,6 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	read := op == "list" || op == "download" || op == "versions" || op == "zip" || op == "backup-download"
 	check((read && req.Method == "GET") || (!read && req.Method == "POST" && req.Header.Get("X-Website-Files") == "1"), invalid)
-	h.mu.Lock()
-	defer h.mu.Unlock()
 	for p := filepath.Clean(site.base); filepath.Dir(p) != p; p = filepath.Dir(p) {
 		info, e := os.Lstat(p)
 		require(e)
