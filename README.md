@@ -6,14 +6,18 @@ A community plugin for static sites on **Nginx UI 3.4.0 · Windows x64 and Linux
 
 ## 直接安装 · 无需编译
 
-**[下载 v1.1.3 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.3/io.github.256051.website-files-1.1.3.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
+**[下载 v1.1.4 双平台签名安装包](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.4/io.github.256051.website-files-1.1.4.tar.gz)** · [安装指南](INSTALL.md) · [全部版本与校验值](https://github.com/256051/nginx-ui-website-files/releases)
 
 1. 下载 `.tar.gz`，核对 SHA-256。不要上传 GitHub 自动生成的 Source code 压缩包。
 2. 按 [安装说明](INSTALL.md#2-信任发布者) 核对发布者公钥，合并面板配置并重启 Nginx UI 管理服务。
 3. 在 **系统 → 插件 → 从文件安装** 上传原始签名包。Windows 和 Linux 使用同一个文件。
 4. 参考 [Windows 示例](sites.example.json) 或 [Ubuntu 示例](sites.linux.example.json) 设置 `sites.json`，配置目录权限，再启用插件。刷新后从 **网站管理 → 文件管理** 进入。
 
-从 v1.0.0 至 v1.1.2 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
+从 v1.0.0 至 v1.1.3 升级时，沿用本项目的发布公钥和站点配置。先备份配置和网站，确认同级暂存目录可写且与公开目录位于同一文件系统。若使用自行签名的包，请核对发布者变化。
+
+**大文件上传与 ZIP 发布（v1.1.4）**　超过 4 MiB 的文件和整站 ZIP 会按 4 MiB 分片传输，避免触发 Nginx UI 3.4.0 的 10 MiB 单次请求上限。插件核对完整长度和 SHA-256 后才写入网站或执行备份和发布。单文件上限仍为 128 MiB。
+
+升级后按 Ctrl+F5 强制刷新面板，通过 localhost、127.0.0.1 或 HTTPS 访问，以便浏览器进行校验。每个站点同时只保留一个分片传输，限时 4 分钟。传输中断后请重新选择文件，新传输会替换此前未完成的分片。
 
 **Windows NTFS（v1.1.3）**　新文件和解压目录按目标父目录的规则继承访问权限。编辑、发布、还原时，替换同名文件会保留其现有 DACL。插件只在移入前设置暂存对象的访问权限，设置失败会中止该次写入。无需给 Nginx 开放备份目录。ZIP 不保存 NTFS 安全描述符，恢复已删除的文件会按新文件处理。升级不会追溯修复 v1.1.2 写入文件的权限，请单独核对受影响的文件。
 
@@ -76,7 +80,7 @@ try {
 }
 ```
 
-脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.3.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
+脚本依次执行 Go 测试、go vet、前后端构建、插件清单检查、签名及隔离验签。最后输出安装包的绝对路径和 SHA-256。安装包位于 `build/<本次构建目录>/io.github.256051.website-files-1.1.4.tar.gz`。同目录会生成同名 .sha256 校验文件。构建脚本会规范 tar 条目的权限位并使用发布公钥验签。后续构建需要 `primary.pub`、`signing.key`、`plugin.signer`、`plugin.signer.minisig`。
 
 ## 2. 安装自行签名的包
 
@@ -163,6 +167,7 @@ All backups and staging must remain outside every Nginx document root and alias.
 | 操作 | 约束 |
 | --- | --- |
 | 上传与编辑 | 单文件上限 128 MiB，同名上传会拒绝。文本编辑只支持 UTF-8，最大 2 MiB。图片预览最大 16 MiB |
+| 大文件传输（v1.1.4） | 通过本机地址或 HTTPS 打开面板。普通上传和整站发布超过 4 MiB 时自动分片，按站点、操作、文件路径和偏移量检查，每次只暂存一个传输。整包 SHA-256 校验通过后才执行原有的上传或备份发布流程。中断后重新选择文件，传输会话限时 4 分钟。 |
 | 删除 | 只能删除单个文件或空文件夹。站点根目录的 index.html 禁止直接删除或重命名 |
 | 打包与解压 | 可打包下载目录。解压到新的子目录。ZIP 使用 UTF-8 相对路径，禁止链接、隐藏路径、设备名及上级目录 |
 | 整站发布 | ZIP 根目录必须有非空 index.html，现有站点也需有该文件。输入域名确认。展开总量上限 512 MiB，最多 10000 项 |

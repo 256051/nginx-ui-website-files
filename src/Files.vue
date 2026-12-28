@@ -59,13 +59,33 @@ const params = (p) => ({ params: { site: site.value, ...p }, timeout: 180000 })
 async function get(op, p = {}, binary = false) {
   return (await api.get('/' + op, { ...params(p), responseType: binary ? 'blob' : 'json' })).data
 }
-async function post(op, p = {}, data = new Blob()) {
+async function post(op, p = {}, data = new Blob(), headers = {}) {
   return (
     await api.post('/' + op, data, {
       ...params(p),
-      headers: { 'X-Website-Files': '1', 'Content-Type': 'application/octet-stream' },
+      headers: { 'X-Website-Files': '1', 'Content-Type': 'application/octet-stream', ...headers },
     })
   ).data
+}
+async function transfer(op, params, file) {
+  const chunk = 4 * 1024 ** 2
+  if (file.size <= chunk) return post(op, params, file)
+  if (!globalThis.crypto?.subtle) throw Error('大文件校验需要通过本机地址或 HTTPS 打开面板')
+  const target = site.value
+  const label = busy.value
+  busy.value = '正在校验 ' + file.name
+  const hash = await crypto.subtle.digest('SHA-256', await file.arrayBuffer())
+  const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('')
+  let token = ''
+  for (let offset = 0; offset < file.size; offset += chunk) {
+    const end = Math.min(offset + chunk, file.size)
+    busy.value = label + ' · 分片 ' + (1 + offset / chunk) + ' / ' + Math.ceil(file.size / chunk)
+    const result = await post(op + '-part', { ...params, site: target, offset, total: file.size },
+      file.slice(offset, end), { 'X-Upload-SHA256': digest, 'X-Upload-ID': token })
+    if (end === file.size) return result
+    if (!result?.transfer || result.next !== end) throw Error('分片未确认，请重新上传')
+    token = result.transfer
+  }
 }
 async function run(label, fn) {
   if (busy.value) return
@@ -171,7 +191,7 @@ function confirmAction() {
       }
     } else if (op === 'edit')
       data = new Blob([bom ? '\ufeff' : '', crlf ? content.value.replace(/\n/g, '\r\n') : content.value])
-    const result = await post(action, p, data)
+    const result = op === 'publish' ? await transfer(action, p, data) : await post(action, p, data)
     close()
     if (['publish', 'restore'].includes(op)) dir.value = ''
     message.value =
@@ -197,7 +217,7 @@ function sendFiles(e, publish = false) {
     try {
       for (const f of files) {
         busy.value = '正在上传 ' + (n + 1) + ' / ' + files.length + ' · ' + f.name
-        await post('upload', { path: join(f.name) }, f)
+        await transfer('upload', { path: join(f.name) }, f)
         n++
       }
     } finally {

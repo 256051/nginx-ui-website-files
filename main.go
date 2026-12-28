@@ -26,6 +26,7 @@ type handler struct {
 	domains          []string
 	sites            map[string]website
 	mu               sync.Mutex
+	transfers        map[string]*transfer
 }
 
 const private = ".website-files"
@@ -228,6 +229,10 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 	site, ok := h.sites[q.Get("site")]
 	check(ok, invalid)
 	op := strings.Trim(req.URL.Path, "/")
+	chunked := op == "publish-part" || op == "upload-part"
+	if chunked {
+		op = strings.TrimSuffix(op, "-part")
+	}
 	read := op == "list" || op == "download" || op == "versions" || op == "zip" || op == "backup-download"
 	check((read && req.Method == "GET") || (!read && req.Method == "POST" && req.Header.Get("X-Website-Files") == "1"), invalid)
 	h.mu.Lock()
@@ -246,6 +251,19 @@ func (h *handler) serve(w http.ResponseWriter, req *http.Request) {
 	name := q.Get("name")
 	match := func() fs.FileInfo { f := inspect(r, p); check(q.Get("tag") == tag(f), conflict); return f }
 	protect := func() { check(pathKey(p) != "index.html", "首页只能编辑或通过版本发布替换") }
+	if chunked {
+		if op == "publish" {
+			check(q.Get("confirm") == q.Get("site"), "请确认域名")
+		} else {
+			absent(r, p)
+		}
+		part := h.receivePart(w, req, parent, op, p)
+		if part == nil {
+			return
+		}
+		defer part.close()
+		req.Body = part.file
+	}
 	switch op {
 	case "list":
 		send(w, map[string]any{"items": listing(r, p)})

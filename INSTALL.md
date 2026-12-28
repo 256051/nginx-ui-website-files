@@ -1,8 +1,14 @@
-# 网站文件管理 v1.1.3 · 安装指南
+# 网站文件管理 v1.1.4 · 安装指南
 
 适配 **Nginx UI 3.4.0** 和 **Windows x64、Linux x86_64（含 WSL2 Ubuntu 24.04）**。面板和网站文件应在同一系统内。安装包包含两个平台的程序，由宿主自动选择。仅在 Ubuntu 24.04 WSL2 验证了 Linux 版，建议使用 Linux 原生文件系统。不提供 ARM64 版本。
 
-### 版本更新
+### v1.1.4 更新
+
+超过 4 MiB 的文件和整站 ZIP 会按 4 MiB 分片传输，避免触发 Nginx UI 3.4.0 的 10 MiB 单次请求上限。插件核对完整长度和 SHA-256 后才写入网站或执行备份和发布。单文件上限仍为 128 MiB。
+
+升级后按 Ctrl+F5 强制刷新面板，通过 localhost、127.0.0.1 或 HTTPS 访问，以便浏览器进行校验。每个站点同时只保留一个分片传输，限时 4 分钟。传输中断后请重新选择文件，新传输会替换此前未完成的分片。
+
+### 旧版升级注意事项
 
 - 修复 Windows 上从私有暂存区移入文件后 Nginx 可能无法读取的问题。新文件继承目标父目录规则，替换文件保留原 DACL。升级无需扩大备份目录权限，已由旧版写入的文件请单独核对。
 
@@ -15,14 +21,14 @@
 
 ### 1. 下载并核对
 
-- [签名插件包 io.github.256051.website-files-1.1.3.tar.gz](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.3/io.github.256051.website-files-1.1.3.tar.gz) · 直接上传该文件，保持压缩格式。GitHub 自动生成的 Source code 仅供阅读和自行编译。
-- [发布公钥](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.3/website-files-primary.pub) · 首次安装时用来验证发布者，主密钥 ID 为 `CF61875F610B444C`。
-- [安装包独立校验文件](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.3/io.github.256051.website-files-1.1.3.tar.gz.sha256) · 在 Linux 将它和安装包放在同一目录，运行 `sha256sum -c io.github.256051.website-files-1.1.3.tar.gz.sha256`。
-- [SHA-256 校验清单](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.3/SHA256SUMS.txt) · 下载后用 PowerShell 的 `Get-FileHash .\io.github.256051.website-files-1.1.3.tar.gz -Algorithm SHA256` 或 Ubuntu 的 `sha256sum io.github.256051.website-files-1.1.3.tar.gz` 比对。摘要不一致时请停止安装。
+- [签名插件包 io.github.256051.website-files-1.1.4.tar.gz](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.4/io.github.256051.website-files-1.1.4.tar.gz) · 直接上传该文件，保持压缩格式。GitHub 自动生成的 Source code 仅供阅读和自行编译。
+- [发布公钥](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.4/website-files-primary.pub) · 首次安装时用来验证发布者，主密钥 ID 为 `CF61875F610B444C`。
+- [安装包独立校验文件](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.4/io.github.256051.website-files-1.1.4.tar.gz.sha256) · 在 Linux 将它和安装包放在同一目录，运行 `sha256sum -c io.github.256051.website-files-1.1.4.tar.gz.sha256`。
+- [SHA-256 校验清单](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.4/SHA256SUMS.txt) · 下载后用 PowerShell 的 `Get-FileHash .\io.github.256051.website-files-1.1.4.tar.gz -Algorithm SHA256` 或 Ubuntu 的 `sha256sum io.github.256051.website-files-1.1.4.tar.gz` 比对。摘要不一致时请停止安装。
 
 ### 2. 信任发布者
 
-这是社区插件，使用 Nginx UI 的包签名机制。原生程序以面板服务账号运行。请先审阅[对应版本源码](https://github.com/256051/nginx-ui-website-files/tree/v1.1.3)，确认信任该发布者再添加公钥。信任范围包括此密钥签发的其他插件。
+这是社区插件，使用 Nginx UI 的包签名机制。原生程序以面板服务账号运行。请先审阅[对应版本源码](https://github.com/256051/nginx-ui-website-files/tree/v1.1.4)，确认信任该发布者再添加公钥。信任范围包括此密钥签发的其他插件。
 
 备份面板实际使用的 `app.ini`。在已有的 `[plugin]` 节合并以下设置，保留已有的其他可信公钥。已添加相同公钥的用户无需重复添加。
 
@@ -35,11 +41,11 @@ DeveloperMode = false
 TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX WebsiteFiles
 ```
 
-保存后只需重启 **Nginx UI 管理服务**。进入 **系统 → 插件 → 从文件安装**，选中下载的 `.tar.gz`。核对插件 ID `io.github.256051.website-files`、版本 v1.1.3 和签名，确认后安装。签名无法验证时请检查公钥和实际生效的配置文件，不要打开开发模式跳过检查。
+保存后只需重启 **Nginx UI 管理服务**。进入 **系统 → 插件 → 从文件安装**，选中下载的 `.tar.gz`。核对插件 ID `io.github.256051.website-files`、版本 v1.1.4 和签名，确认后安装。签名无法验证时请检查公钥和实际生效的配置文件，不要打开开发模式跳过检查。
 
 ### 3. 配置管理员和静态网站
 
-下载配置示例（[Windows](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.3/sites.example.json) / [Ubuntu](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.3/sites.linux.example.json)），按实际环境修改后另存为 UTF-8 编码的 **sites.json**。放入插件数据目录。默认位置如下，若设置了插件 Dir，则用该目录替换前面的 plugins 路径。
+下载配置示例（[Windows](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.4/sites.example.json) / [Ubuntu](https://github.com/256051/nginx-ui-website-files/releases/download/v1.1.4/sites.linux.example.json)），按实际环境修改后另存为 UTF-8 编码的 **sites.json**。放入插件数据目录。默认位置如下，若设置了插件 Dir，则用该目录替换前面的 plugins 路径。
 
 ```text
 <app.ini 所在目录>/plugins/.data/io.github.256051.website-files/sites.json
@@ -70,4 +76,4 @@ TrustedPublicKeys = RWRMRAthX4dhz5YjxebdCMNdfWahp3OsUPy5CrsNFClJ+LV5pzUmfrvX Web
 
 在线修改即时生效。整站发布和恢复会清理目标版本中不存在的文件，操作前会自动备份。请保留独立的异地备份。若提示 403，请核对登录用户及 ID。若提示 503，请核对数据目录、JSON 格式和每个站点的路径与权限。
 
-[版本源码与许可证](https://github.com/256051/nginx-ui-website-files/tree/v1.1.3) · [反馈问题](https://github.com/256051/nginx-ui-website-files/issues)
+[版本源码与许可证](https://github.com/256051/nginx-ui-website-files/tree/v1.1.4) · [反馈问题](https://github.com/256051/nginx-ui-website-files/issues)
